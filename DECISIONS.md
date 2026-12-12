@@ -10,5 +10,8 @@ All backend versions are managed centrally in `backend/gradle/libs.versions.toml
 | Spotless Gradle Plugin (`com.diffplug.spotless`) | 8.12.0 | 2026-12-12 | https://github.com/diffplug/spotless/releases/tag/gradle/8.12.0 |
 | google-java-format | 2.0.0 | 2026-12-12 | https://github.com/google/google-java-format/releases/tag/v2.0.0 |
 | ktlint | 1.8.0 | 2026-12-12 | https://github.com/ktlint/ktlint/releases/tag/1.8.0 (latest release under `com.pinterest.ktlint` coordinates supported by Spotless 8.12.0; ktlint 2.0.0 changed Maven coordinates) |
+| `actions/checkout` | v7.0.1 (`3d3c42e5aac5ba805825da76410c181273ba90b1`) | 2026-12-12 | https://github.com/actions/checkout/releases/tag/v7.0.1 |
+| `actions/setup-java` | v6.3.0 (`d1374f8ac74474200d16ef8ecee22c7ae7a51880`) | 2026-12-12 | https://github.com/actions/setup-java/releases/tag/v6.3.0 |
+| `gradle/actions/setup-gradle` | v6.5.0 (`e8fca55a592a1b6a1217db26eec54c8faaf5aceb`) | 2026-12-12 | https://github.com/gradle/actions/releases/tag/v6.5.0 |
 
 The Gradle distribution checksum is pinned in `backend/gradle/wrapper/gradle-wrapper.properties` (`distributionSha256Sum`) and must be updated together with the Gradle version.
