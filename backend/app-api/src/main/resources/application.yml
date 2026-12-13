@@ -7,6 +7,9 @@ spring:
     password: ${FLOWLOOM_DB_PASSWORD}
   flyway:
     enabled: true
+  mvc:
+    problemdetails:
+      enabled: true
 
 server:
   port: 8080
