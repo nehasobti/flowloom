@@ -35,6 +35,7 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
   useJUnitPlatform()
+  systemProperty("user.timezone", "UTC")
 }
 
 spotless {

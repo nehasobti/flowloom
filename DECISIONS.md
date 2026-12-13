@@ -14,5 +14,11 @@ All backend versions are managed centrally in `backend/gradle/libs.versions.toml
 | `actions/setup-java` | v6.3.0 (`d1374f8ac74474200d16ef8ecee22c7ae7a51880`) | 2026-12-12 | https://github.com/actions/setup-java/releases/tag/v6.3.0 |
 | `gradle/actions/setup-gradle` | v6.5.0 (`e8fca55a592a1b6a1217db26eec54c8faaf5aceb`) | 2026-12-12 | https://github.com/gradle/actions/releases/tag/v6.5.0 |
 | Spring Boot (`org.springframework.boot` plugin & BOM) | 4.2.0 | 2026-12-12 | https://github.com/spring-projects/spring-boot/releases/tag/v4.2.0 |
+| PostgreSQL (official Docker image) | `postgres:18.7` | 2026-12-13 | https://www.postgresql.org/docs/release/18.7/ and https://hub.docker.com/_/postgres |
+| Flyway (`flyway-core`, `flyway-database-postgresql`) | 12.11.0 (from Spring Boot 4.2.0 BOM) | 2026-12-13 | https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.0/spring-boot-dependencies-4.2.0.pom |
+| PostgreSQL JDBC Driver (`org.postgresql:postgresql`) | 42.7.14 (from Spring Boot 4.2.0 BOM) | 2026-12-13 | https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.0/spring-boot-dependencies-4.2.0.pom |
+| Testcontainers (`testcontainers-postgresql`, `testcontainers-junit-jupiter`) | 2.0.5 (from Spring Boot 4.2.0 BOM) | 2026-12-13 | https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.0/spring-boot-dependencies-4.2.0.pom |
 
 The Gradle distribution checksum is pinned in `backend/gradle/wrapper/gradle-wrapper.properties` (`distributionSha256Sum`) and must be updated together with the Gradle version.
+
+The PostgreSQL image tag (`postgres:18.7`) appears in `deploy/compose.yaml` and in the Testcontainers test classes (`V1MigrationTest` and `HealthEndpointTest`) and must be updated together.

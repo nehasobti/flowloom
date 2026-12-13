@@ -1,6 +1,12 @@
 spring:
   application:
     name: flowloom-api
+  datasource:
+    url: ${FLOWLOOM_DB_URL}
+    username: ${FLOWLOOM_DB_USER}
+    password: ${FLOWLOOM_DB_PASSWORD}
+  flyway:
+    enabled: true
 
 server:
   port: 8080
