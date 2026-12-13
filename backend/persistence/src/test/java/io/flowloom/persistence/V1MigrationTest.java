@@ -26,9 +26,9 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers
 class V1MigrationTest {
 
-  private static final String POSTGRES_IMAGE = "postgres:18.7";
-
-  @Container static final PostgreSQLContainer postgres = new PostgreSQLContainer(POSTGRES_IMAGE);
+  @Container
+  static final PostgreSQLContainer postgres =
+      new PostgreSQLContainer(PostgresTestImages.POSTGRES_IMAGE);
 
   private static Flyway flyway;
 

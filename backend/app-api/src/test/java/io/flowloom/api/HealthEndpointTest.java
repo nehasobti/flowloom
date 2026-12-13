@@ -3,6 +3,7 @@ package io.flowloom.api;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.flowloom.persistence.PostgresTestImages;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,10 +21,9 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers
 class HealthEndpointTest {
 
-  private static final String POSTGRES_IMAGE = "postgres:18.7";
-
   @Container @ServiceConnection
-  static final PostgreSQLContainer postgres = new PostgreSQLContainer(POSTGRES_IMAGE);
+  static final PostgreSQLContainer postgres =
+      new PostgreSQLContainer(PostgresTestImages.POSTGRES_IMAGE);
 
   @LocalServerPort private int port;
 

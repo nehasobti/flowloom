@@ -2,6 +2,7 @@ package io.flowloom.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import io.flowloom.persistence.PostgresTestImages;
 import java.util.TimeZone;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -13,9 +14,9 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @Testcontainers
 class UtcStartupTest {
 
-  private static final String POSTGRES_IMAGE = "postgres:18.7";
-
-  @Container static final PostgreSQLContainer postgres = new PostgreSQLContainer(POSTGRES_IMAGE);
+  @Container
+  static final PostgreSQLContainer postgres =
+      new PostgreSQLContainer(PostgresTestImages.POSTGRES_IMAGE);
 
   @Test
   void startForcesUtcTimeZoneBeforeConnectingToPostgres() {

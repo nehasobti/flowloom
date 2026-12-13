@@ -18,7 +18,10 @@ All backend versions are managed centrally in `backend/gradle/libs.versions.toml
 | Flyway (`flyway-core`, `flyway-database-postgresql`) | 12.11.0 (from Spring Boot 4.2.0 BOM) | 2026-12-13 | https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.0/spring-boot-dependencies-4.2.0.pom |
 | PostgreSQL JDBC Driver (`org.postgresql:postgresql`) | 42.7.14 (from Spring Boot 4.2.0 BOM) | 2026-12-13 | https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.0/spring-boot-dependencies-4.2.0.pom |
 | Testcontainers (`testcontainers-postgresql`, `testcontainers-junit-jupiter`) | 2.0.5 (from Spring Boot 4.2.0 BOM) | 2026-12-13 | https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.0/spring-boot-dependencies-4.2.0.pom |
+| Bouncy Castle (`org.bouncycastle:bcprov-jdk18on`) | 1.87 | 2026-12-13 | https://repo1.maven.org/maven2/org/bouncycastle/bcprov-jdk18on/maven-metadata.xml |
+| Spring Security Crypto (`org.springframework.security:spring-security-crypto`) | 7.2.0 (from Spring Boot 4.2.0 BOM) | 2026-12-13 | https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.0/spring-boot-dependencies-4.2.0.pom |
+| Spring JDBC (`org.springframework:spring-jdbc`) | 7.1.0 (from Spring Boot 4.2.0 BOM) | 2026-12-13 | https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.0/spring-boot-dependencies-4.2.0.pom |
 
 The Gradle distribution checksum is pinned in `backend/gradle/wrapper/gradle-wrapper.properties` (`distributionSha256Sum`) and must be updated together with the Gradle version.
 
-The PostgreSQL image tag (`postgres:18.7`) appears in `deploy/compose.yaml` and in the Testcontainers test classes (`V1MigrationTest` and `HealthEndpointTest`) and must be updated together.
+The PostgreSQL image tag (`postgres:18.7`) appears in `deploy/compose.yaml` and in `backend/persistence/src/testFixtures/java/io/flowloom/persistence/PostgresTestImages.java` and must be updated together.

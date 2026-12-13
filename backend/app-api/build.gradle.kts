@@ -5,12 +5,16 @@ plugins {
 
 dependencies {
   implementation(platform(libs.spring.boot.dependencies))
+  implementation(project(":security"))
   implementation(project(":persistence"))
   implementation(libs.spring.boot.starter.webmvc)
   implementation(libs.spring.boot.starter.actuator)
   implementation(libs.spring.boot.starter.jdbc)
   implementation(libs.spring.boot.starter.flyway)
+  implementation(libs.spring.security.crypto)
+  runtimeOnly(libs.bouncycastle.bcprov)
 
+  testImplementation(testFixtures(project(":persistence")))
   testImplementation(libs.spring.boot.starter.webmvc.test)
   testImplementation(libs.spring.boot.testcontainers)
   testImplementation(libs.testcontainers.postgresql)
