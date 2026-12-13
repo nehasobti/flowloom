@@ -5,8 +5,14 @@ plugins {
 
 dependencies {
   implementation(platform(libs.spring.boot.dependencies))
+  implementation(project(":persistence"))
   implementation(libs.spring.boot.starter.webmvc)
   implementation(libs.spring.boot.starter.actuator)
+  implementation(libs.spring.boot.starter.jdbc)
+  implementation(libs.spring.boot.starter.flyway)
 
   testImplementation(libs.spring.boot.starter.webmvc.test)
+  testImplementation(libs.spring.boot.testcontainers)
+  testImplementation(libs.testcontainers.postgresql)
+  testImplementation(libs.testcontainers.junit.jupiter)
 }

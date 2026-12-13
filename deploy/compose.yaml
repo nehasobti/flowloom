@@ -1,0 +1,22 @@
+# Run from the repository root:
+#   docker compose --env-file .env -f deploy/compose.yaml up -d
+
+services:
+  postgres:
+    image: postgres:18.7
+    environment:
+      POSTGRES_DB: ${FLOWLOOM_DB_NAME:-flowloom}
+      POSTGRES_USER: ${FLOWLOOM_DB_USER:-flowloom}
+      POSTGRES_PASSWORD: ${FLOWLOOM_DB_PASSWORD:?FLOWLOOM_DB_PASSWORD must be set and non-empty}
+    ports:
+      - "127.0.0.1:${FLOWLOOM_DB_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${FLOWLOOM_DB_USER:-flowloom} -d ${FLOWLOOM_DB_NAME:-flowloom}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_data:
