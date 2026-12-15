@@ -1,12 +1,12 @@
 package io.flowloom.api.auth;
 
-import io.flowloom.security.identity.AccessToken;
-import io.flowloom.security.identity.AccessTokenIssuer;
 import io.flowloom.security.identity.LoginCommand;
 import io.flowloom.security.identity.LoginService;
 import io.flowloom.security.identity.SignUpCommand;
 import io.flowloom.security.identity.SignUpService;
 import io.flowloom.security.identity.User;
+import io.flowloom.security.session.SessionService;
+import io.flowloom.security.session.TokenPair;
 import java.util.Objects;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -21,14 +21,13 @@ public class AuthController {
 
   private final SignUpService signUpService;
   private final LoginService loginService;
-  private final AccessTokenIssuer accessTokenIssuer;
+  private final SessionService sessionService;
 
   public AuthController(
-      SignUpService signUpService, LoginService loginService, AccessTokenIssuer accessTokenIssuer) {
+      SignUpService signUpService, LoginService loginService, SessionService sessionService) {
     this.signUpService = Objects.requireNonNull(signUpService, "signUpService must not be null");
     this.loginService = Objects.requireNonNull(loginService, "loginService must not be null");
-    this.accessTokenIssuer =
-        Objects.requireNonNull(accessTokenIssuer, "accessTokenIssuer must not be null");
+    this.sessionService = Objects.requireNonNull(sessionService, "sessionService must not be null");
   }
 
   @PostMapping("/signup")
@@ -44,7 +43,26 @@ public class AuthController {
   @PostMapping("/login")
   public LoginResponse login(@RequestBody LoginRequest request) {
     User user = loginService.login(new LoginCommand(request.email(), request.password()));
-    AccessToken token = accessTokenIssuer.issue(user);
-    return new LoginResponse(token.value(), "Bearer", token.expiresAt());
+    return toLoginResponse(sessionService.startSession(user));
+  }
+
+  @PostMapping("/refresh")
+  public LoginResponse refresh(@RequestBody RefreshTokenRequest request) {
+    return toLoginResponse(sessionService.refresh(request.refreshToken()));
+  }
+
+  @PostMapping("/logout")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void logout(@RequestBody RefreshTokenRequest request) {
+    sessionService.logout(request.refreshToken());
+  }
+
+  private static LoginResponse toLoginResponse(TokenPair pair) {
+    return new LoginResponse(
+        pair.accessToken().value(),
+        "Bearer",
+        pair.accessToken().expiresAt(),
+        pair.refreshToken().value(),
+        pair.refreshTokenExpiresAt());
   }
 }

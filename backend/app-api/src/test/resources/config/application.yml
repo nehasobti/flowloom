@@ -1,4 +1,5 @@
 flowloom:
   security:
+    refresh-token-reuse-grace: 0s
     jwt:
       secret: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=

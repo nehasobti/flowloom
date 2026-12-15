@@ -51,7 +51,7 @@ class JdbcUserRepositoryTest {
 
   @BeforeEach
   void cleanTables() {
-    jdbcClient.sql("TRUNCATE TABLE members, workspaces, users").update();
+    jdbcClient.sql("TRUNCATE TABLE refresh_tokens, members, workspaces, users").update();
   }
 
   @Test
