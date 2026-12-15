@@ -1,6 +1,7 @@
 package io.flowloom.api.error;
 
 import io.flowloom.security.identity.EmailAlreadyRegisteredException;
+import io.flowloom.security.identity.InvalidCredentialsException;
 import io.flowloom.security.identity.SignUpValidationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,6 +47,20 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.CONFLICT);
     problem.setTitle("Conflict");
     problem.setDetail("Email address is already registered");
+    return problem;
+  }
+
+  @ExceptionHandler(InvalidCredentialsException.class)
+  public ProblemDetail handleInvalidCredentials(InvalidCredentialsException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.UNAUTHORIZED);
+    problem.setTitle("Invalid credentials");
+    return problem;
+  }
+
+  @ExceptionHandler(UnauthorizedException.class)
+  public ProblemDetail handleUnauthorized(UnauthorizedException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.UNAUTHORIZED);
+    problem.setTitle("Unauthorized");
     return problem;
   }
 

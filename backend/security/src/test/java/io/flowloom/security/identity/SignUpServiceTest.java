@@ -185,9 +185,25 @@ class SignUpServiceTest {
     }
 
     @Override
+    public Optional<User> findById(UserId id) {
+      return usersByEmail.values().stream()
+          .map(StoredRecord::user)
+          .filter(user -> user.id().equals(id))
+          .findFirst();
+    }
+
+    @Override
     public Optional<User> findByEmail(EmailAddress email) {
       StoredRecord stored = usersByEmail.get(email);
       return stored == null ? Optional.empty() : Optional.of(stored.user());
+    }
+
+    @Override
+    public Optional<StoredCredentials> findCredentialsByEmail(EmailAddress email) {
+      StoredRecord stored = usersByEmail.get(email);
+      return stored == null
+          ? Optional.empty()
+          : Optional.of(new StoredCredentials(stored.user(), stored.passwordHash()));
     }
 
     int storedCount() {

@@ -7,6 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.flowloom.persistence.PostgresTestImages;
+import io.flowloom.security.identity.AccessTokenIssuer;
+import io.flowloom.security.identity.EmailAddress;
+import io.flowloom.security.identity.User;
+import io.flowloom.security.identity.UserId;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -15,6 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -34,15 +39,14 @@ class SignUpEndpointTest {
   @LocalServerPort private int port;
 
   @Autowired private JdbcTemplate jdbcTemplate;
+  @Autowired private AccessTokenIssuer accessTokenIssuer;
 
   private RestTestClient client;
 
   @BeforeEach
   void setUp() {
     jdbcTemplate.execute("TRUNCATE TABLE members, workspaces, users");
-    if (client == null) {
-      client = RestTestClient.bindToServer().baseUrl("http://localhost:" + port).build();
-    }
+    client = RestTestClient.bindToServer().baseUrl("http://localhost:" + port).build();
   }
 
   @Test
@@ -302,9 +306,20 @@ class SignUpEndpointTest {
 
   @Test
   void getOnSignUpPathReturns405ProblemJson() {
+    String token =
+        accessTokenIssuer
+            .issue(
+                new User(
+                    new UserId(UUID.randomUUID()),
+                    EmailAddress.parse("method-check@example.com"),
+                    "Method Check",
+                    Instant.now()))
+            .value();
+
     client
         .get()
         .uri("/api/v1/auth/signup")
+        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
         .exchange()
         .expectStatus()
         .isEqualTo(HttpStatus.METHOD_NOT_ALLOWED)

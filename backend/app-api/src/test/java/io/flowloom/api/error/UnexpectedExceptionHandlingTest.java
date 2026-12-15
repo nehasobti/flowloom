@@ -6,7 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import io.flowloom.persistence.PostgresTestImages;
 import io.flowloom.security.identity.EmailAddress;
 import io.flowloom.security.identity.NewUser;
+import io.flowloom.security.identity.StoredCredentials;
 import io.flowloom.security.identity.User;
+import io.flowloom.security.identity.UserId;
 import io.flowloom.security.identity.UserRepository;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,9 +42,7 @@ class UnexpectedExceptionHandlingTest {
 
   @BeforeEach
   void setUp() {
-    if (client == null) {
-      client = RestTestClient.bindToServer().baseUrl("http://localhost:" + port).build();
-    }
+    client = RestTestClient.bindToServer().baseUrl("http://localhost:" + port).build();
   }
 
   @Test
@@ -105,7 +105,17 @@ class UnexpectedExceptionHandlingTest {
         }
 
         @Override
+        public Optional<User> findById(UserId id) {
+          return Optional.empty();
+        }
+
+        @Override
         public Optional<User> findByEmail(EmailAddress email) {
+          return Optional.empty();
+        }
+
+        @Override
+        public Optional<StoredCredentials> findCredentialsByEmail(EmailAddress email) {
           return Optional.empty();
         }
       };

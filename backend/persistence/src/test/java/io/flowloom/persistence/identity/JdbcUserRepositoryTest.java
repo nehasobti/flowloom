@@ -2,6 +2,7 @@ package io.flowloom.persistence.identity;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -9,8 +10,11 @@ import io.flowloom.persistence.PostgresTestImages;
 import io.flowloom.security.identity.EmailAddress;
 import io.flowloom.security.identity.EmailAlreadyRegisteredException;
 import io.flowloom.security.identity.NewUser;
+import io.flowloom.security.identity.StoredCredentials;
 import io.flowloom.security.identity.User;
+import io.flowloom.security.identity.UserId;
 import java.util.Optional;
+import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -105,5 +109,42 @@ class JdbcUserRepositoryTest {
     PSQLException psqlEx = (PSQLException) ex.getMostSpecificCause();
     assertNotNull(psqlEx.getServerErrorMessage());
     assertEquals("ck_users_display_name_length", psqlEx.getServerErrorMessage().getConstraint());
+  }
+
+  @Test
+  void findByIdReturnsUserWhenFoundAndEmptyWhenNotFound() {
+    User created =
+        repository.create(
+            new NewUser(EmailAddress.parse("byid@example.com"), "$argon2id$hash", "ById User"));
+
+    assertEquals(Optional.of(created), repository.findById(created.id()));
+    assertTrue(repository.findById(new UserId(UUID.randomUUID())).isEmpty());
+  }
+
+  @Test
+  void findCredentialsByEmailReturnsStoredHashOrEmptyOrNullHash() {
+    EmailAddress email = EmailAddress.parse("creds@example.com");
+    String hash = "$argon2id$v=19$m=16384,t=2,p=1$salt$hash";
+    User created = repository.create(new NewUser(email, hash, "Creds User"));
+
+    Optional<StoredCredentials> found = repository.findCredentialsByEmail(email);
+    assertTrue(found.isPresent());
+    assertEquals(created, found.get().user());
+    assertEquals(hash, found.get().passwordHash());
+
+    assertTrue(
+        repository.findCredentialsByEmail(EmailAddress.parse("missing@example.com")).isEmpty());
+
+    jdbcClient
+        .sql("INSERT INTO users (email, password_hash, display_name) VALUES (:email, NULL, :name)")
+        .param("email", "oauth@example.com")
+        .param("name", "OAuth User")
+        .update();
+
+    Optional<StoredCredentials> nullHashCreds =
+        repository.findCredentialsByEmail(EmailAddress.parse("oauth@example.com"));
+    assertTrue(nullHashCreds.isPresent());
+    assertEquals("oauth@example.com", nullHashCreds.get().user().email().value());
+    assertNull(nullHashCreds.get().passwordHash());
   }
 }

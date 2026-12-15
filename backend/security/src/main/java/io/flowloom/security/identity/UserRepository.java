@@ -6,5 +6,9 @@ public interface UserRepository {
 
   User create(NewUser newUser);
 
+  Optional<User> findById(UserId id);
+
   Optional<User> findByEmail(EmailAddress email);
+
+  Optional<StoredCredentials> findCredentialsByEmail(EmailAddress email);
 }
