@@ -16,7 +16,9 @@ import io.flowloom.persistence.PostgresTestImages;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Date;
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -53,7 +55,7 @@ class LoginAndMeEndpointTest {
 
   @BeforeEach
   void setUp() {
-    jdbcTemplate.execute("TRUNCATE TABLE members, workspaces, users");
+    jdbcTemplate.execute("TRUNCATE TABLE refresh_tokens, members, workspaces, users");
     client = RestTestClient.bindToServer().baseUrl("http://localhost:" + port).build();
   }
 
@@ -128,6 +130,8 @@ class LoginAndMeEndpointTest {
         .exchange()
         .expectStatus()
         .isUnauthorized()
+        .expectHeader()
+        .valueEquals(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
         .expectHeader()
         .contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
   }
@@ -324,6 +328,177 @@ class LoginAndMeEndpointTest {
     String secret = "my-login-secret-password";
     LoginRequest request = new LoginRequest("alice@example.com", secret);
     assertFalse(request.toString().contains(secret));
+  }
+
+  @Test
+  void loginReturnsRefreshTokenAndRefreshRotatesIntoWorkingAccessToken() {
+    SignUpResponse created = signUp("refresh@example.com", "correct-horse-battery", "Refresh User");
+    LoginResponse login = login("refresh@example.com", "correct-horse-battery");
+
+    assertNotNull(login.refreshToken());
+    assertEquals(43, login.refreshToken().length());
+    assertNotNull(login.refreshTokenExpiresAt());
+    assertFalse(login.toString().contains(login.accessToken()));
+    assertFalse(login.toString().contains(login.refreshToken()));
+
+    List<byte[]> storedHashes =
+        jdbcTemplate.queryForList("SELECT token_hash FROM refresh_tokens", byte[].class);
+    assertEquals(1, storedHashes.size());
+    assertFalse(
+        Arrays.equals(
+            storedHashes.getFirst(), login.refreshToken().getBytes(StandardCharsets.UTF_8)));
+
+    LoginResponse refreshed =
+        client
+            .post()
+            .uri("/api/v1/auth/refresh")
+            .contentType(MediaType.APPLICATION_JSON)
+            .body("{\"refreshToken\":\"%s\"}".formatted(login.refreshToken()))
+            .exchange()
+            .expectStatus()
+            .isOk()
+            .expectBody(LoginResponse.class)
+            .returnResult()
+            .getResponseBody();
+
+    assertNotNull(refreshed);
+    assertEquals("Bearer", refreshed.tokenType());
+    assertNotNull(refreshed.refreshToken());
+    assertFalse(login.refreshToken().equals(refreshed.refreshToken()));
+
+    client
+        .get()
+        .uri("/api/v1/me")
+        .header(HttpHeaders.AUTHORIZATION, "Bearer " + refreshed.accessToken())
+        .exchange()
+        .expectStatus()
+        .isOk()
+        .expectBody()
+        .jsonPath("$.id")
+        .isEqualTo(created.id().toString())
+        .jsonPath("$.email")
+        .isEqualTo("refresh@example.com");
+  }
+
+  @Test
+  void reusingOldRefreshTokenRevokesFamilyAndRejectsNewestToken() {
+    signUp("reuse@example.com", "correct-horse-battery", "Reuse User");
+    LoginResponse first = login("reuse@example.com", "correct-horse-battery");
+
+    LoginResponse second =
+        client
+            .post()
+            .uri("/api/v1/auth/refresh")
+            .contentType(MediaType.APPLICATION_JSON)
+            .body("{\"refreshToken\":\"%s\"}".formatted(first.refreshToken()))
+            .exchange()
+            .expectStatus()
+            .isOk()
+            .expectBody(LoginResponse.class)
+            .returnResult()
+            .getResponseBody();
+    assertNotNull(second);
+
+    // Replay the old token -> 400 and revokes the family
+    client
+        .post()
+        .uri("/api/v1/auth/refresh")
+        .contentType(MediaType.APPLICATION_JSON)
+        .body("{\"refreshToken\":\"%s\"}".formatted(first.refreshToken()))
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectHeader()
+        .contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
+        .expectBody()
+        .jsonPath("$.title")
+        .isEqualTo("Invalid refresh token");
+
+    // Newest token from the same family must now also fail
+    client
+        .post()
+        .uri("/api/v1/auth/refresh")
+        .contentType(MediaType.APPLICATION_JSON)
+        .body("{\"refreshToken\":\"%s\"}".formatted(second.refreshToken()))
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectHeader()
+        .contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
+        .expectBody()
+        .jsonPath("$.title")
+        .isEqualTo("Invalid refresh token");
+  }
+
+  @Test
+  void logoutRevokesOnlyItsOwnFamilyAndIgnoresUnknownToken() {
+    signUp("logout@example.com", "correct-horse-battery", "Logout User");
+    LoginResponse sessionA = login("logout@example.com", "correct-horse-battery");
+    LoginResponse sessionB = login("logout@example.com", "correct-horse-battery");
+
+    client
+        .post()
+        .uri("/api/v1/auth/logout")
+        .contentType(MediaType.APPLICATION_JSON)
+        .body("{\"refreshToken\":\"%s\"}".formatted(sessionA.refreshToken()))
+        .exchange()
+        .expectStatus()
+        .isNoContent();
+
+    // Session A's refresh token is now rejected
+    client
+        .post()
+        .uri("/api/v1/auth/refresh")
+        .contentType(MediaType.APPLICATION_JSON)
+        .body("{\"refreshToken\":\"%s\"}".formatted(sessionA.refreshToken()))
+        .exchange()
+        .expectStatus()
+        .isBadRequest()
+        .expectHeader()
+        .contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
+        .expectBody()
+        .jsonPath("$.title")
+        .isEqualTo("Invalid refresh token");
+
+    // Session B (separate family) still refreshes cleanly
+    client
+        .post()
+        .uri("/api/v1/auth/refresh")
+        .contentType(MediaType.APPLICATION_JSON)
+        .body("{\"refreshToken\":\"%s\"}".formatted(sessionB.refreshToken()))
+        .exchange()
+        .expectStatus()
+        .isOk();
+
+    // Logout with an unknown token still returns 204
+    client
+        .post()
+        .uri("/api/v1/auth/logout")
+        .contentType(MediaType.APPLICATION_JSON)
+        .body("{\"refreshToken\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}")
+        .exchange()
+        .expectStatus()
+        .isNoContent();
+  }
+
+  @Test
+  void refreshRejectsGarbageEmptyAndMissingFieldWith400ProblemJson() {
+    for (String payload :
+        List.of("{\"refreshToken\":\"not-a-token\"}", "{\"refreshToken\":\"\"}", "{}")) {
+      client
+          .post()
+          .uri("/api/v1/auth/refresh")
+          .contentType(MediaType.APPLICATION_JSON)
+          .body(payload)
+          .exchange()
+          .expectStatus()
+          .isBadRequest()
+          .expectHeader()
+          .contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
+          .expectBody()
+          .jsonPath("$.title")
+          .isEqualTo("Invalid refresh token");
+    }
   }
 
   private void assertMeUnauthorized(String token) {

@@ -3,6 +3,7 @@ package io.flowloom.api.error;
 import io.flowloom.security.identity.EmailAlreadyRegisteredException;
 import io.flowloom.security.identity.InvalidCredentialsException;
 import io.flowloom.security.identity.SignUpValidationException;
+import io.flowloom.security.session.InvalidRefreshTokenException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -58,9 +59,18 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
   }
 
   @ExceptionHandler(UnauthorizedException.class)
-  public ProblemDetail handleUnauthorized(UnauthorizedException ex) {
+  public ResponseEntity<ProblemDetail> handleUnauthorized(UnauthorizedException ex) {
     ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.UNAUTHORIZED);
     problem.setTitle("Unauthorized");
+    return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+        .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
+        .body(problem);
+  }
+
+  @ExceptionHandler(InvalidRefreshTokenException.class)
+  public ProblemDetail handleInvalidRefreshToken(InvalidRefreshTokenException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
+    problem.setTitle("Invalid refresh token");
     return problem;
   }
 

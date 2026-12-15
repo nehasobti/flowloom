@@ -26,6 +26,8 @@ management:
 
 flowloom:
   security:
+    refresh-token-ttl: 30d
+    refresh-token-reuse-grace: 10s
     jwt:
       # Empty fallback ensures JwtProperties' "must be set and non-blank" check fires when unset.
       secret: ${FLOWLOOM_JWT_SECRET:}
