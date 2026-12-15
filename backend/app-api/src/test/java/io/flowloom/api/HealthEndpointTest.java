@@ -4,13 +4,20 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.flowloom.persistence.PostgresTestImages;
+import io.flowloom.security.identity.AccessTokenIssuer;
+import io.flowloom.security.identity.EmailAddress;
+import io.flowloom.security.identity.User;
+import io.flowloom.security.identity.UserId;
+import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.client.RestTestClient;
 import org.testcontainers.junit.jupiter.Container;
@@ -28,6 +35,7 @@ class HealthEndpointTest {
   @LocalServerPort private int port;
 
   @Autowired private JdbcTemplate jdbcTemplate;
+  @Autowired private AccessTokenIssuer accessTokenIssuer;
 
   private RestTestClient client;
 
@@ -66,12 +74,34 @@ class HealthEndpointTest {
 
   @Test
   void envEndpointIsNotExposed() {
-    client.get().uri("/actuator/env").exchange().expectStatus().isNotFound();
+    client
+        .get()
+        .uri("/actuator/env")
+        .header(HttpHeaders.AUTHORIZATION, "Bearer " + validToken())
+        .exchange()
+        .expectStatus()
+        .isNotFound();
   }
 
   @Test
   void infoEndpointIsNotExposed() {
-    client.get().uri("/actuator/info").exchange().expectStatus().isNotFound();
+    client
+        .get()
+        .uri("/actuator/info")
+        .header(HttpHeaders.AUTHORIZATION, "Bearer " + validToken())
+        .exchange()
+        .expectStatus()
+        .isNotFound();
+  }
+
+  private String validToken() {
+    User user =
+        new User(
+            new UserId(UUID.randomUUID()),
+            EmailAddress.parse("health-check@example.com"),
+            "Health Check",
+            Instant.now());
+    return accessTokenIssuer.issue(user).value();
   }
 
   @Test

@@ -23,3 +23,11 @@ management:
   endpoint:
     health:
       show-details: never
+
+flowloom:
+  security:
+    jwt:
+      # Empty fallback ensures JwtProperties' "must be set and non-blank" check fires when unset.
+      secret: ${FLOWLOOM_JWT_SECRET:}
+      issuer: flowloom
+      access-token-ttl: 15m
