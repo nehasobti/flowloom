@@ -53,8 +53,10 @@ public final class SignUpService {
 
     String trimmedDisplayName = command.displayName() == null ? null : command.displayName().trim();
     if (trimmedDisplayName == null
-        || trimmedDisplayName.length() < MIN_DISPLAY_NAME_LENGTH
-        || trimmedDisplayName.length() > MAX_DISPLAY_NAME_LENGTH
+        || trimmedDisplayName.codePointCount(0, trimmedDisplayName.length())
+            < MIN_DISPLAY_NAME_LENGTH
+        || trimmedDisplayName.codePointCount(0, trimmedDisplayName.length())
+            > MAX_DISPLAY_NAME_LENGTH
         || trimmedDisplayName.codePoints().anyMatch(Character::isISOControl)) {
       violations.add(
           new FieldViolation(
