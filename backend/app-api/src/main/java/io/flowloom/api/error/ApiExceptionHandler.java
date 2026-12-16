@@ -4,6 +4,9 @@ import io.flowloom.security.identity.EmailAlreadyRegisteredException;
 import io.flowloom.security.identity.InvalidCredentialsException;
 import io.flowloom.security.identity.SignUpValidationException;
 import io.flowloom.security.session.InvalidRefreshTokenException;
+import io.flowloom.security.workspace.SlugAlreadyTakenException;
+import io.flowloom.security.workspace.UserNotFoundException;
+import io.flowloom.security.workspace.WorkspaceValidationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -24,6 +27,15 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
   @ExceptionHandler(SignUpValidationException.class)
   public ProblemDetail handleValidationFailure(SignUpValidationException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
+    problem.setTitle("Validation failed");
+    problem.setDetail("One or more fields are invalid");
+    problem.setProperty("errors", ex.violations());
+    return problem;
+  }
+
+  @ExceptionHandler(WorkspaceValidationException.class)
+  public ProblemDetail handleWorkspaceValidationFailure(WorkspaceValidationException ex) {
     ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
     problem.setTitle("Validation failed");
     problem.setDetail("One or more fields are invalid");
@@ -58,13 +70,27 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     return problem;
   }
 
-  @ExceptionHandler(UnauthorizedException.class)
-  public ResponseEntity<ProblemDetail> handleUnauthorized(UnauthorizedException ex) {
+  @ExceptionHandler({UnauthorizedException.class, UserNotFoundException.class})
+  public ResponseEntity<ProblemDetail> handleUnauthorized(RuntimeException ex) {
     ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.UNAUTHORIZED);
     problem.setTitle("Unauthorized");
     return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
         .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
         .body(problem);
+  }
+
+  @ExceptionHandler(SlugAlreadyTakenException.class)
+  public ProblemDetail handleSlugConflict(SlugAlreadyTakenException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.CONFLICT);
+    problem.setTitle("Slug already taken");
+    return problem;
+  }
+
+  @ExceptionHandler(WorkspaceNotFoundException.class)
+  public ProblemDetail handleWorkspaceNotFound(WorkspaceNotFoundException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
+    problem.setTitle("Workspace not found");
+    return problem;
   }
 
   @ExceptionHandler(InvalidRefreshTokenException.class)

@@ -159,6 +159,30 @@ class SignUpServiceTest {
   }
 
   @Test
+  void displayNameLengthCountsNonBmpUnicodeCodePoints() {
+    String emoji = "\uD83D\uDE00";
+    String twoHundred = emoji.repeat(200);
+    String twoHundredOne = emoji.repeat(201);
+
+    User created =
+        signUpService.signUp(
+            new SignUpCommand("emoji-name@example.com", "valid-password-123", twoHundred));
+    assertEquals(twoHundred, created.displayName());
+
+    SignUpValidationException ex =
+        assertThrows(
+            SignUpValidationException.class,
+            () ->
+                signUpService.signUp(
+                    new SignUpCommand(
+                        "emoji-name-2@example.com", "valid-password-123", twoHundredOne)));
+    assertEquals(1, ex.violations().size());
+    assertEquals("displayName", ex.violations().getFirst().field());
+    assertEquals("invalid_display_name", ex.violations().getFirst().code());
+    assertEquals(1, userRepository.storedCount());
+  }
+
+  @Test
   void signUpCommandToStringDoesNotExposePassword() {
     String secret = "super-secret-password-99";
     SignUpCommand command = new SignUpCommand("user@example.com", secret, "User");
