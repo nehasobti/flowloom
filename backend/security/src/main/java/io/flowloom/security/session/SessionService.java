@@ -5,6 +5,8 @@ import io.flowloom.security.identity.AccessTokenIssuer;
 import io.flowloom.security.identity.User;
 import io.flowloom.security.identity.UserId;
 import io.flowloom.security.identity.UserRepository;
+import io.flowloom.security.token.OpaqueToken;
+import io.flowloom.security.token.TokenHash;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
@@ -55,9 +57,9 @@ public final class SessionService {
   }
 
   public TokenPair refresh(String rawToken) {
-    RefreshTokenValue tokenValue;
+    OpaqueToken tokenValue;
     try {
-      tokenValue = RefreshTokenValue.parse(rawToken);
+      tokenValue = OpaqueToken.parse(rawToken);
     } catch (IllegalArgumentException ex) {
       throw new InvalidRefreshTokenException();
     }
@@ -80,9 +82,9 @@ public final class SessionService {
   }
 
   public void logout(String rawToken) {
-    RefreshTokenValue tokenValue;
+    OpaqueToken tokenValue;
     try {
-      tokenValue = RefreshTokenValue.parse(rawToken);
+      tokenValue = OpaqueToken.parse(rawToken);
     } catch (IllegalArgumentException ex) {
       return;
     }
@@ -98,7 +100,7 @@ public final class SessionService {
   }
 
   private TokenPair issuePair(User user, UUID familyId, Instant now) {
-    RefreshTokenValue refreshToken = RefreshTokenValue.generate(secureRandom);
+    OpaqueToken refreshToken = OpaqueToken.generate(secureRandom);
     Instant refreshExpiresAt = now.plus(refreshTokenTtl);
     refreshTokenRepository.store(
         new NewRefreshToken(user.id(), familyId, TokenHash.sha256(refreshToken), refreshExpiresAt));

@@ -1,4 +1,4 @@
-package io.flowloom.security.session;
+package io.flowloom.security.token;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -16,7 +16,7 @@ public final class TokenHash {
     this.value = value;
   }
 
-  public static TokenHash sha256(RefreshTokenValue token) {
+  public static TokenHash sha256(OpaqueToken token) {
     Objects.requireNonNull(token, "token must not be null");
     try {
       MessageDigest digest = MessageDigest.getInstance("SHA-256");

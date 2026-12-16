@@ -15,6 +15,11 @@ public final class WorkspacePolicy {
           switch (role) {
             case OWNER, ADMIN, EDITOR, VIEWER -> true;
           };
+      case MEMBER_INVITE ->
+          switch (role) {
+            case OWNER, ADMIN -> true;
+            case EDITOR, VIEWER -> false;
+          };
     };
   }
 }

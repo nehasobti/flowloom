@@ -1,11 +1,11 @@
 package io.flowloom.api.workspace;
 
-import io.flowloom.api.error.WorkspaceNotFoundException;
 import io.flowloom.api.security.AuthenticatedUser;
 import io.flowloom.security.identity.UserId;
 import io.flowloom.security.workspace.CreateWorkspaceCommand;
 import io.flowloom.security.workspace.Membership;
 import io.flowloom.security.workspace.WorkspaceId;
+import io.flowloom.security.workspace.WorkspaceNotFoundException;
 import io.flowloom.security.workspace.WorkspaceService;
 import java.net.URI;
 import java.util.List;
