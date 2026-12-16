@@ -4,8 +4,13 @@ import io.flowloom.security.identity.EmailAlreadyRegisteredException;
 import io.flowloom.security.identity.InvalidCredentialsException;
 import io.flowloom.security.identity.SignUpValidationException;
 import io.flowloom.security.session.InvalidRefreshTokenException;
+import io.flowloom.security.workspace.AlreadyMemberException;
+import io.flowloom.security.workspace.InvalidInvitationException;
+import io.flowloom.security.workspace.InvitationEmailMismatchException;
+import io.flowloom.security.workspace.InvitationForbiddenException;
 import io.flowloom.security.workspace.SlugAlreadyTakenException;
 import io.flowloom.security.workspace.UserNotFoundException;
+import io.flowloom.security.workspace.WorkspaceNotFoundException;
 import io.flowloom.security.workspace.WorkspaceValidationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -90,6 +95,34 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
   public ProblemDetail handleWorkspaceNotFound(WorkspaceNotFoundException ex) {
     ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
     problem.setTitle("Workspace not found");
+    return problem;
+  }
+
+  @ExceptionHandler(InvitationForbiddenException.class)
+  public ProblemDetail handleInvitationForbidden(InvitationForbiddenException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.FORBIDDEN);
+    problem.setTitle("Forbidden");
+    return problem;
+  }
+
+  @ExceptionHandler(AlreadyMemberException.class)
+  public ProblemDetail handleAlreadyMember(AlreadyMemberException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.CONFLICT);
+    problem.setTitle("Already a member");
+    return problem;
+  }
+
+  @ExceptionHandler(InvalidInvitationException.class)
+  public ProblemDetail handleInvalidInvitation(InvalidInvitationException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
+    problem.setTitle("Invalid invitation");
+    return problem;
+  }
+
+  @ExceptionHandler(InvitationEmailMismatchException.class)
+  public ProblemDetail handleInvitationEmailMismatch(InvitationEmailMismatchException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.FORBIDDEN);
+    problem.setTitle("Invitation is for a different email address");
     return problem;
   }
 

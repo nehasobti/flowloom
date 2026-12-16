@@ -59,7 +59,9 @@ class JdbcWorkspaceRepositoryTest {
 
   @BeforeEach
   void setUp() {
-    jdbcClient.sql("TRUNCATE TABLE refresh_tokens, members, workspaces, users").update();
+    jdbcClient
+        .sql("TRUNCATE TABLE invitations, refresh_tokens, members, workspaces, users")
+        .update();
     alice =
         userRepository.create(
             new NewUser(EmailAddress.parse("alice@example.com"), "$argon2id$hash", "Alice"));

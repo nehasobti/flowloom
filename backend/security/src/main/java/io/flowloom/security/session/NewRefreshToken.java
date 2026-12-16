@@ -1,6 +1,7 @@
 package io.flowloom.security.session;
 
 import io.flowloom.security.identity.UserId;
+import io.flowloom.security.token.TokenHash;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;

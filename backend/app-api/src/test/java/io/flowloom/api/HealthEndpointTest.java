@@ -112,12 +112,14 @@ class HealthEndpointTest {
                 + "WHERE table_schema = 'public' AND table_type = 'BASE TABLE' "
                 + "ORDER BY table_name",
             String.class);
-    assertTrue(tables.containsAll(List.of("members", "refresh_tokens", "users", "workspaces")));
+    assertTrue(
+        tables.containsAll(
+            List.of("invitations", "members", "refresh_tokens", "users", "workspaces")));
 
     List<String> appliedVersions =
         jdbcTemplate.queryForList(
             "SELECT version FROM flyway_schema_history WHERE success = true ORDER BY installed_rank",
             String.class);
-    assertEquals(List.of("1", "2"), appliedVersions);
+    assertEquals(List.of("1", "2", "3"), appliedVersions);
   }
 }

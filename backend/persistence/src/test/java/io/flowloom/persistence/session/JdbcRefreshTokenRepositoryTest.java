@@ -10,9 +10,9 @@ import io.flowloom.security.identity.EmailAddress;
 import io.flowloom.security.identity.NewUser;
 import io.flowloom.security.identity.User;
 import io.flowloom.security.session.NewRefreshToken;
-import io.flowloom.security.session.RefreshTokenValue;
 import io.flowloom.security.session.RotationResult;
-import io.flowloom.security.session.TokenHash;
+import io.flowloom.security.token.OpaqueToken;
+import io.flowloom.security.token.TokenHash;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
@@ -64,7 +64,9 @@ class JdbcRefreshTokenRepositoryTest {
 
   @BeforeEach
   void setUp() {
-    jdbcClient.sql("TRUNCATE TABLE refresh_tokens, members, workspaces, users").update();
+    jdbcClient
+        .sql("TRUNCATE TABLE invitations, refresh_tokens, members, workspaces, users")
+        .update();
     alice =
         userRepository.create(
             new NewUser(EmailAddress.parse("alice@example.com"), "$argon2id$hash", "Alice"));
@@ -73,7 +75,7 @@ class JdbcRefreshTokenRepositoryTest {
   @Test
   void storeThenConsumeReturnsConsumedAndReuseRespectsGraceWindow() {
     UUID familyId = UUID.randomUUID();
-    TokenHash hash = TokenHash.sha256(RefreshTokenValue.generate(RANDOM));
+    TokenHash hash = TokenHash.sha256(OpaqueToken.generate(RANDOM));
     Instant t0 = Instant.now();
 
     refreshTokenRepository.store(
@@ -107,7 +109,7 @@ class JdbcRefreshTokenRepositoryTest {
   @Test
   void expiredTokenReturnsInvalid() {
     UUID familyId = UUID.randomUUID();
-    TokenHash hash = TokenHash.sha256(RefreshTokenValue.generate(RANDOM));
+    TokenHash hash = TokenHash.sha256(OpaqueToken.generate(RANDOM));
     Instant now = Instant.now();
     Instant expiresAt = now.plus(Duration.ofMinutes(10));
 
@@ -122,9 +124,9 @@ class JdbcRefreshTokenRepositoryTest {
   void revokeFamilyRevokesOnlyThatFamilyAndRevokedTokenReturnsInvalid() {
     UUID familyA = UUID.randomUUID();
     UUID familyB = UUID.randomUUID();
-    TokenHash hashA1 = TokenHash.sha256(RefreshTokenValue.generate(RANDOM));
-    TokenHash hashA2 = TokenHash.sha256(RefreshTokenValue.generate(RANDOM));
-    TokenHash hashB1 = TokenHash.sha256(RefreshTokenValue.generate(RANDOM));
+    TokenHash hashA1 = TokenHash.sha256(OpaqueToken.generate(RANDOM));
+    TokenHash hashA2 = TokenHash.sha256(OpaqueToken.generate(RANDOM));
+    TokenHash hashB1 = TokenHash.sha256(OpaqueToken.generate(RANDOM));
     Instant now = Instant.now();
     Instant expiresAt = now.plus(Duration.ofDays(30));
 
@@ -148,7 +150,7 @@ class JdbcRefreshTokenRepositoryTest {
   @Test
   void deletingUserCascadesToRefreshTokens() {
     UUID familyId = UUID.randomUUID();
-    TokenHash hash = TokenHash.sha256(RefreshTokenValue.generate(RANDOM));
+    TokenHash hash = TokenHash.sha256(OpaqueToken.generate(RANDOM));
     Instant now = Instant.now();
 
     refreshTokenRepository.store(
@@ -162,7 +164,7 @@ class JdbcRefreshTokenRepositoryTest {
   @Test
   void concurrentConsumeAllowsOneConsumedAndRemainingReusedWithinGrace() throws Exception {
     UUID familyId = UUID.randomUUID();
-    TokenHash hash = TokenHash.sha256(RefreshTokenValue.generate(RANDOM));
+    TokenHash hash = TokenHash.sha256(OpaqueToken.generate(RANDOM));
     Instant now = Instant.now();
     refreshTokenRepository.store(
         new NewRefreshToken(alice.id(), familyId, hash, now.plus(Duration.ofDays(30))));

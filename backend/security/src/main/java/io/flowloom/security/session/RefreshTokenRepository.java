@@ -1,5 +1,6 @@
 package io.flowloom.security.session;
 
+import io.flowloom.security.token.TokenHash;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;

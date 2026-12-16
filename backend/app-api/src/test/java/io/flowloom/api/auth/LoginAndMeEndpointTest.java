@@ -55,7 +55,7 @@ class LoginAndMeEndpointTest {
 
   @BeforeEach
   void setUp() {
-    jdbcTemplate.execute("TRUNCATE TABLE refresh_tokens, members, workspaces, users");
+    jdbcTemplate.execute("TRUNCATE TABLE invitations, refresh_tokens, members, workspaces, users");
     client = RestTestClient.bindToServer().baseUrl("http://localhost:" + port).build();
   }
 

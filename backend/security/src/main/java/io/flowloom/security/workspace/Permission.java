@@ -1,5 +1,6 @@
 package io.flowloom.security.workspace;
 
 public enum Permission {
-  WORKSPACE_VIEW
+  WORKSPACE_VIEW,
+  MEMBER_INVITE
 }

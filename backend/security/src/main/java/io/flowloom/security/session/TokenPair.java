@@ -1,11 +1,12 @@
 package io.flowloom.security.session;
 
 import io.flowloom.security.identity.AccessToken;
+import io.flowloom.security.token.OpaqueToken;
 import java.time.Instant;
 import java.util.Objects;
 
 public record TokenPair(
-    AccessToken accessToken, RefreshTokenValue refreshToken, Instant refreshTokenExpiresAt) {
+    AccessToken accessToken, OpaqueToken refreshToken, Instant refreshTokenExpiresAt) {
 
   public TokenPair {
     Objects.requireNonNull(accessToken, "accessToken must not be null");

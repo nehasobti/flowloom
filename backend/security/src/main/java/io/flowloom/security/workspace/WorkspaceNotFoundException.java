@@ -1,4 +1,4 @@
-package io.flowloom.api.error;
+package io.flowloom.security.workspace;
 
 public final class WorkspaceNotFoundException extends RuntimeException {
 

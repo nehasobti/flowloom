@@ -4,7 +4,7 @@ import io.flowloom.security.identity.UserId;
 import io.flowloom.security.session.NewRefreshToken;
 import io.flowloom.security.session.RefreshTokenRepository;
 import io.flowloom.security.session.RotationResult;
-import io.flowloom.security.session.TokenHash;
+import io.flowloom.security.token.TokenHash;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;

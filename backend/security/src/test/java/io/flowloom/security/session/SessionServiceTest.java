@@ -15,6 +15,8 @@ import io.flowloom.security.identity.StoredCredentials;
 import io.flowloom.security.identity.User;
 import io.flowloom.security.identity.UserId;
 import io.flowloom.security.identity.UserRepository;
+import io.flowloom.security.token.OpaqueToken;
+import io.flowloom.security.token.TokenHash;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
@@ -137,7 +139,7 @@ class SessionServiceTest {
         () -> sessionService.refresh(pair.refreshToken().value()));
 
     assertDoesNotThrow(
-        () -> sessionService.logout(RefreshTokenValue.generate(new SecureRandom()).value()));
+        () -> sessionService.logout(OpaqueToken.generate(new SecureRandom()).value()));
     assertDoesNotThrow(() -> sessionService.logout("not-a-valid-token"));
     assertDoesNotThrow(() -> sessionService.logout(null));
   }
