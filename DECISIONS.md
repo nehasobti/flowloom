@@ -27,3 +27,28 @@ All backend versions are managed centrally in `backend/gradle/libs.versions.toml
 The Gradle distribution checksum is pinned in `backend/gradle/wrapper/gradle-wrapper.properties` (`distributionSha256Sum`) and must be updated together with the Gradle version.
 
 The PostgreSQL image tag (`postgres:18.7`) appears in `deploy/compose.yaml` and in `backend/persistence/src/testFixtures/java/io/flowloom/persistence/PostgresTestImages.java` and must be updated together.
+
+## Web
+
+All web dependencies are pinned to exact versions in `web/package.json` and locked in `web/pnpm-lock.yaml`.
+
+| Tool / Library | Version | Date Checked | Official Source |
+| --- | --- | --- | --- |
+| Node.js | 26.15.0 | 2026-12-16 | https://nodejs.org/ (pinned in `web/.node-version` and `web/package.json` `engines`) |
+| pnpm | 12.29.0 | 2026-12-16 | https://registry.npmjs.org/pnpm/latest |
+| Next.js (`next`) | 16.5.1 | 2026-12-16 | https://registry.npmjs.org/next/16.5.1 (pinned to 16.5.1 to satisfy pnpm's default `minimumReleaseAge` supply-chain policy; upgrade to a newer Next.js in a later task once it is older than the minimum release age) |
+| React (`react`, `react-dom`) | 19.3.1 | 2026-12-16 | https://registry.npmjs.org/react/19.3.1 |
+| TypeScript (`typescript`) | 6.0.3 | 2026-12-16 | https://registry.npmjs.org/eslint-config-next/16.5.1 (newest version matching `eslint-config-next@16.5.1` peer range `>=4.8.4 <6.1.0`; TypeScript 7 lacks the JS compiler API) |
+| `@fontsource-variable/inter` | 5.3.2 | 2026-12-16 | https://registry.npmjs.org/@fontsource-variable/inter/latest |
+| `@types/node` | 26.6.12 | 2026-12-16 | https://registry.npmjs.org/@types/node/latest |
+| `@types/react` | 19.3.4 | 2026-12-16 | https://registry.npmjs.org/@types/react/latest |
+| `@types/react-dom` | 19.3.0 | 2026-12-16 | https://registry.npmjs.org/@types/react-dom/latest |
+| ESLint (`eslint`) | 10.17.0 | 2026-12-16 | https://registry.npmjs.org/eslint/latest |
+| `eslint-config-next` | 16.5.1 | 2026-12-16 | https://registry.npmjs.org/eslint-config-next/16.5.1 (matched to `next@16.5.1`) |
+| Prettier (`prettier`) | 3.10.3 | 2026-12-16 | https://registry.npmjs.org/prettier/latest |
+| Vitest (`vitest`) | 5.1.2 | 2026-12-16 | https://registry.npmjs.org/vitest/latest |
+| `@testing-library/react` | 16.3.3 | 2026-12-16 | https://registry.npmjs.org/@testing-library/react/latest |
+| `@testing-library/user-event` | 14.6.15 | 2026-12-16 | https://registry.npmjs.org/@testing-library/user-event/latest |
+| `jsdom` | 31.3.0 | 2026-12-16 | https://registry.npmjs.org/jsdom/latest |
+| `actions/setup-node` | v7.2.0 (`8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce`) | 2026-12-16 | https://github.com/actions/setup-node/releases/tag/v7.2.0 |
+| `pnpm/action-setup` | v6.1.1 (`73e46992e05b19abd31f2f3c20e0e7370d762115`) | 2026-12-16 | https://github.com/pnpm/action-setup/releases/tag/v6.1.1 |
