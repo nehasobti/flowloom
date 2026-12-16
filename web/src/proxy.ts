@@ -1,10 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveProxySession } from "@/lib/server/proxy-session";
+import {
+  ACCESS_TOKEN_COOKIE,
+  REFRESH_TOKEN_COOKIE,
+  clearSessionCookies,
+  setSessionCookies,
+} from "@/lib/server/session-cookies";
 
-export function proxy(request: NextRequest) {
-  const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
+const AUTH_ROUTES = new Set(["/login", "/signup"]);
+const PUBLIC_ROUTES = new Set(["/design-system", "/auth/clear-session"]);
+
+function buildCspHeader(nonce: string): string {
   const isDev = process.env.NODE_ENV === "development";
-
-  const cspHeader = [
+  return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
@@ -16,10 +24,57 @@ export function proxy(request: NextRequest) {
     "form-action 'self'",
     "frame-ancestors 'none'",
   ].join("; ");
+}
+
+export async function proxy(request: NextRequest) {
+  const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
+  const cspHeader = buildCspHeader(nonce);
+  const pathname = request.nextUrl.pathname;
+
+  const session = await resolveProxySession({
+    accessToken: request.cookies.get(ACCESS_TOKEN_COOKIE)?.value,
+    refreshToken: request.cookies.get(REFRESH_TOKEN_COOKIE)?.value,
+  });
+
+  const isPublic = PUBLIC_ROUTES.has(pathname);
+  const isAuthPage = AUTH_ROUTES.has(pathname);
+
+  if (request.method === "GET") {
+    if (isAuthPage && session.hasSession) {
+      const response = NextResponse.redirect(new URL("/", request.url));
+      if (session.action === "set") {
+        setSessionCookies(response.cookies, session.tokens);
+      }
+      response.headers.set("Content-Security-Policy", cspHeader);
+      return response;
+    }
+
+    if (!isPublic && !isAuthPage && !session.hasSession) {
+      const loginUrl = new URL("/login", request.url);
+      const nextTarget = `${pathname}${request.nextUrl.search}`;
+      loginUrl.searchParams.set("next", nextTarget);
+      const response = NextResponse.redirect(loginUrl);
+      if (session.action === "clear") {
+        clearSessionCookies(response.cookies);
+      }
+      response.headers.set("Content-Security-Policy", cspHeader);
+      return response;
+    }
+  }
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", cspHeader);
+
+  if (session.action === "set") {
+    request.cookies.set(ACCESS_TOKEN_COOKIE, session.tokens.accessToken);
+    request.cookies.set(REFRESH_TOKEN_COOKIE, session.tokens.refreshToken);
+    requestHeaders.set("cookie", request.cookies.toString());
+  } else if (session.action === "clear") {
+    request.cookies.delete(ACCESS_TOKEN_COOKIE);
+    request.cookies.delete(REFRESH_TOKEN_COOKIE);
+    requestHeaders.set("cookie", request.cookies.toString());
+  }
 
   const response = NextResponse.next({
     request: {
@@ -27,6 +82,12 @@ export function proxy(request: NextRequest) {
     },
   });
   response.headers.set("Content-Security-Policy", cspHeader);
+
+  if (session.action === "set") {
+    setSessionCookies(response.cookies, session.tokens);
+  } else if (session.action === "clear") {
+    clearSessionCookies(response.cookies);
+  }
 
   return response;
 }
