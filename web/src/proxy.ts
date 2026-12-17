@@ -8,7 +8,7 @@ import {
 } from "@/lib/server/session-cookies";
 
 const AUTH_ROUTES = new Set(["/login", "/signup"]);
-const PUBLIC_ROUTES = new Set(["/design-system", "/auth/clear-session"]);
+const PUBLIC_ROUTES = new Set(["/design-system", "/auth/clear-session", "/invite"]);
 
 function buildCspHeader(nonce: string): string {
   const isDev = process.env.NODE_ENV === "development";

@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import net from "node:net";
 import path from "node:path";
 
-const ROUTES = ["/", "/login", "/signup", "/design-system"];
+const ROUTES = ["/", "/login", "/signup", "/design-system", "/invite", "/workspaces/new"];
 const STARTUP_TIMEOUT_MS = 20_000;
 const SHUTDOWN_TIMEOUT_MS = 5_000;
 

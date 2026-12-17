@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sanitizeRedirectTarget } from "./safe-redirect";
+import { buildLoginRedirect, sanitizeRedirectTarget } from "./safe-redirect";
 
 describe("sanitizeRedirectTarget", () => {
   it("allows relative paths starting with a single slash", () => {
@@ -22,5 +22,15 @@ describe("sanitizeRedirectTarget", () => {
     expect(sanitizeRedirectTarget("")).toBe("/");
     expect(sanitizeRedirectTarget(null)).toBe("/");
     expect(sanitizeRedirectTarget(undefined)).toBe("/");
+  });
+
+  it("builds validated login redirect URLs with safe next targets", () => {
+    expect(buildLoginRedirect("/invite")).toBe("/login?next=%2Finvite");
+    expect(buildLoginRedirect("/w/acme-ops")).toBe("/login?next=%2Fw%2Facme-ops");
+    expect(buildLoginRedirect("/")).toBe("/login");
+    expect(buildLoginRedirect("")).toBe("/login");
+    expect(buildLoginRedirect(null)).toBe("/login");
+    expect(buildLoginRedirect("//evil.com")).toBe("/login");
+    expect(buildLoginRedirect("https://evil.com")).toBe("/login");
   });
 });

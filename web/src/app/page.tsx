@@ -1,35 +1,20 @@
-import { cookies } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { logoutAction } from "@/app/auth/actions";
+import { createWorkspaceAction } from "@/app/workspaces/actions";
+import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/Button";
-import { getMe, type BackendResult, type UserProfile } from "@/lib/server/backend";
-import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE } from "@/lib/server/session-cookies";
+import { CreateWorkspaceForm } from "@/components/CreateWorkspaceForm";
+import { loadSignedInContext } from "@/lib/server/viewer";
 import styles from "./page.module.css";
 
 export default async function HomePage() {
-  const cookieStore = await cookies();
-  const accessToken = cookieStore.get(ACCESS_TOKEN_COOKIE)?.value;
-  const refreshToken = cookieStore.get(REFRESH_TOKEN_COOKIE)?.value;
+  const context = await loadSignedInContext();
 
-  if (!accessToken && !refreshToken) {
-    redirect("/login");
-  }
-
-  const me: BackendResult<UserProfile> = accessToken
-    ? await getMe(accessToken)
-    : { kind: "unavailable" };
-
-  if (me.kind === "unauthorized") {
-    redirect("/auth/clear-session");
-  }
-
-  return (
-    <main className={styles.main}>
-      <h1 className={styles.title}>Flowloom</h1>
-      {me.kind === "ok" ? (
-        <p className={styles.status}>Signed in as {me.data.displayName}</p>
-      ) : (
+  if (context.kind === "unavailable") {
+    return (
+      <main className={styles.main}>
+        <h1 className={styles.title}>Flowloom</h1>
         <div className={styles.unavailable}>
           <p role="alert" className={styles.error}>
             Flowloom is unavailable. Try again in a moment.
@@ -38,12 +23,27 @@ export default async function HomePage() {
             Retry
           </Link>
         </div>
-      )}
-      <form action={logoutAction}>
-        <Button type="submit" variant="secondary">
-          Log out
-        </Button>
-      </form>
-    </main>
+        <form action={logoutAction}>
+          <Button type="submit" variant="secondary">
+            Log out
+          </Button>
+        </form>
+      </main>
+    );
+  }
+
+  const firstWorkspace = context.workspaces[0];
+  if (firstWorkspace) {
+    redirect(`/w/${firstWorkspace.slug}`);
+  }
+
+  return (
+    <AppShell displayName={context.user.displayName} workspaces={context.workspaces}>
+      <CreateWorkspaceForm
+        action={createWorkspaceAction}
+        heading="Create your first workspace"
+        subtitle="Workspaces organize your workflows, credentials, and team members."
+      />
+    </AppShell>
   );
 }
