@@ -117,7 +117,25 @@ async function fetchAndVerify(baseUrl, route) {
     );
   }
 
-  return { nonce: expectedNonce, scriptCount: scriptTags.length };
+  return { nonce: expectedNonce, scriptCount: scriptTags.length, html };
+}
+
+function hasIconLink(html) {
+  const linkTags = html.match(/<link\b[^>]*>/gi) ?? [];
+  return linkTags.some(
+    (tag) => /\brel="icon"/i.test(tag) && /\bhref="\/icon\.svg(?:\?[^"]*)?"/i.test(tag),
+  );
+}
+
+async function verifyIcon(baseUrl) {
+  const response = await fetch(`${baseUrl}/icon.svg`, { redirect: "manual" });
+  assert.equal(response.status, 200, `/icon.svg: expected HTTP 200, got ${response.status}`);
+  const contentType = response.headers.get("content-type") ?? "";
+  assert.ok(
+    contentType.toLowerCase().includes("image/svg+xml"),
+    `/icon.svg: expected image/svg+xml content-type, got "${contentType}"`,
+  );
+  console.log(`ICON OK /icon.svg: 200 (${contentType})`);
 }
 
 async function main() {
@@ -149,10 +167,18 @@ async function main() {
         second.nonce,
         `${route}: nonce must differ between requests (${first.nonce})`,
       );
+      if (route === "/login") {
+        assert.ok(
+          hasIconLink(first.html),
+          `/login: HTML must contain <link rel="icon" ...> pointing to /icon.svg`,
+        );
+      }
       console.log(
         `CSP OK ${route}: ${first.scriptCount} scripts verified with fresh per-request nonces`,
       );
     }
+
+    await verifyIcon(baseUrl);
   } finally {
     await stopServer(child);
   }
