@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import type { LoginActionState, SignUpActionState, SignUpFieldErrors } from "@/lib/auth-state";
 import { login, logout, signUp, type FieldError } from "@/lib/server/backend";
-import { sanitizeRedirectTarget } from "@/lib/server/safe-redirect";
+import { buildLoginRedirect, sanitizeRedirectTarget } from "@/lib/server/safe-redirect";
 import {
   REFRESH_TOKEN_COOKIE,
   clearSessionCookies,
@@ -118,12 +118,20 @@ export async function signUpAction(
   };
 }
 
-export async function logoutAction(): Promise<void> {
+async function performLogout(next?: string): Promise<void> {
   const cookieStore = await cookies();
   const refreshToken = cookieStore.get(REFRESH_TOKEN_COOKIE)?.value;
   if (refreshToken) {
     await logout(refreshToken);
   }
   clearSessionCookies(cookieStore);
-  redirect("/login");
+  redirect(buildLoginRedirect(next));
+}
+
+export async function logoutAction(): Promise<void> {
+  await performLogout();
+}
+
+export async function logoutToInviteAction(): Promise<void> {
+  await performLogout("/invite");
 }

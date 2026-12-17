@@ -1,5 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { login, refreshSession, signUp, type FetchLike } from "./backend";
+import {
+  acceptInvitation,
+  createInvitation,
+  createWorkspace,
+  getWorkspace,
+  listWorkspaces,
+  login,
+  refreshSession,
+  signUp,
+  type FetchLike,
+} from "./backend";
 
 const API_BASE = "http://api.test";
 
@@ -210,5 +220,209 @@ describe("backend client", () => {
     expect(logSpy).not.toHaveBeenCalled();
     expect(errorSpy).not.toHaveBeenCalled();
     expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it("maps workspace list, create, and get result types", async () => {
+    const workspace = {
+      id: "ws-1",
+      name: "Acme Ops",
+      slug: "acme-ops",
+      role: "owner" as const,
+      createdAt: "2026-12-16T12:00:00Z",
+    };
+
+    expect(
+      await listWorkspaces("at-1", async () => jsonResponse(200, { items: [workspace] }), API_BASE),
+    ).toEqual({ kind: "ok", data: [workspace] });
+    expect(await listWorkspaces("at-1", async () => jsonResponse(401, {}), API_BASE)).toEqual({
+      kind: "unauthorized",
+    });
+    expect(
+      await listWorkspaces(
+        "at-1",
+        async () => {
+          throw new Error("down");
+        },
+        API_BASE,
+      ),
+    ).toEqual({ kind: "unavailable" });
+
+    expect(
+      await createWorkspace(
+        "at-1",
+        { name: "Acme Ops", slug: "acme-ops" },
+        async () => jsonResponse(201, workspace),
+        API_BASE,
+      ),
+    ).toEqual({ kind: "ok", data: workspace });
+    expect(
+      await createWorkspace(
+        "at-1",
+        { name: "", slug: "-bad" },
+        async () =>
+          jsonResponse(400, {
+            errors: [{ field: "slug", code: "invalid_slug", message: "Invalid slug" }],
+          }),
+        API_BASE,
+      ),
+    ).toEqual({
+      kind: "fieldErrors",
+      errors: [{ field: "slug", code: "invalid_slug", message: "Invalid slug" }],
+    });
+    expect(
+      await createWorkspace(
+        "at-1",
+        { name: "Acme Ops", slug: "acme-ops" },
+        async () => jsonResponse(409, {}),
+        API_BASE,
+      ),
+    ).toEqual({ kind: "conflict" });
+    expect(
+      await createWorkspace(
+        "at-1",
+        { name: "Acme Ops", slug: "acme-ops" },
+        async () => jsonResponse(401, {}),
+        API_BASE,
+      ),
+    ).toEqual({ kind: "unauthorized" });
+    expect(
+      await createWorkspace(
+        "at-1",
+        { name: "Acme Ops", slug: "acme-ops" },
+        async () => jsonResponse(500, {}),
+        API_BASE,
+      ),
+    ).toEqual({ kind: "unavailable" });
+
+    expect(
+      await getWorkspace("at-1", "ws-1", async () => jsonResponse(200, workspace), API_BASE),
+    ).toEqual({ kind: "ok", data: workspace });
+    expect(await getWorkspace("at-1", "ws-1", async () => jsonResponse(404, {}), API_BASE)).toEqual(
+      { kind: "notFound" },
+    );
+    expect(await getWorkspace("at-1", "ws-1", async () => jsonResponse(401, {}), API_BASE)).toEqual(
+      { kind: "unauthorized" },
+    );
+    expect(await getWorkspace("at-1", "ws-1", async () => jsonResponse(503, {}), API_BASE)).toEqual(
+      { kind: "unavailable" },
+    );
+  });
+
+  it("maps invitation create and accept result types", async () => {
+    const invitation = {
+      id: "inv-1",
+      email: "bob@example.com",
+      role: "editor" as const,
+      expiresAt: "2026-12-23T12:00:00Z",
+      token: "A".repeat(43),
+    };
+    const workspace = {
+      id: "ws-1",
+      name: "Acme Ops",
+      slug: "acme-ops",
+      role: "editor" as const,
+      createdAt: "2026-12-16T12:00:00Z",
+    };
+
+    expect(
+      await createInvitation(
+        "at-1",
+        "ws-1",
+        { email: "bob@example.com", role: "editor" },
+        async () => jsonResponse(201, invitation),
+        API_BASE,
+      ),
+    ).toEqual({ kind: "ok", data: invitation });
+    expect(
+      await createInvitation(
+        "at-1",
+        "ws-1",
+        { email: "bad", role: "editor" },
+        async () =>
+          jsonResponse(400, {
+            errors: [{ field: "email", code: "invalid_email", message: "Invalid email" }],
+          }),
+        API_BASE,
+      ),
+    ).toEqual({
+      kind: "fieldErrors",
+      errors: [{ field: "email", code: "invalid_email", message: "Invalid email" }],
+    });
+    expect(
+      await createInvitation(
+        "at-1",
+        "ws-1",
+        { email: "bob@example.com", role: "editor" },
+        async () => jsonResponse(401, {}),
+        API_BASE,
+      ),
+    ).toEqual({ kind: "unauthorized" });
+    expect(
+      await createInvitation(
+        "at-1",
+        "ws-1",
+        { email: "bob@example.com", role: "editor" },
+        async () => jsonResponse(403, {}),
+        API_BASE,
+      ),
+    ).toEqual({ kind: "forbidden" });
+    expect(
+      await createInvitation(
+        "at-1",
+        "ws-1",
+        { email: "bob@example.com", role: "editor" },
+        async () => jsonResponse(404, {}),
+        API_BASE,
+      ),
+    ).toEqual({ kind: "notFound" });
+    expect(
+      await createInvitation(
+        "at-1",
+        "ws-1",
+        { email: "bob@example.com", role: "editor" },
+        async () => jsonResponse(409, {}),
+        API_BASE,
+      ),
+    ).toEqual({ kind: "conflict" });
+    expect(
+      await createInvitation(
+        "at-1",
+        "ws-1",
+        { email: "bob@example.com", role: "editor" },
+        async () => jsonResponse(500, {}),
+        API_BASE,
+      ),
+    ).toEqual({ kind: "unavailable" });
+
+    expect(
+      await acceptInvitation(
+        "at-1",
+        "A".repeat(43),
+        async () => jsonResponse(200, workspace),
+        API_BASE,
+      ),
+    ).toEqual({ kind: "ok", data: workspace });
+    expect(
+      await acceptInvitation("at-1", "A".repeat(43), async () => jsonResponse(400, {}), API_BASE),
+    ).toEqual({ kind: "invalid" });
+    expect(
+      await acceptInvitation("at-1", "A".repeat(43), async () => jsonResponse(401, {}), API_BASE),
+    ).toEqual({ kind: "unauthorized" });
+    expect(
+      await acceptInvitation("at-1", "A".repeat(43), async () => jsonResponse(403, {}), API_BASE),
+    ).toEqual({ kind: "forbidden" });
+    expect(
+      await acceptInvitation("at-1", "A".repeat(43), async () => jsonResponse(409, {}), API_BASE),
+    ).toEqual({ kind: "conflict" });
+    expect(
+      await acceptInvitation(
+        "at-1",
+        "A".repeat(43),
+        async () => {
+          throw new TypeError("network");
+        },
+        API_BASE,
+      ),
+    ).toEqual({ kind: "unavailable" });
   });
 });

@@ -24,3 +24,14 @@ export function sanitizeRedirectTarget(target: string | null | undefined): strin
   }
   return target;
 }
+
+export function buildLoginRedirect(next?: string | null): string {
+  if (!next) {
+    return "/login";
+  }
+  const safeNext = sanitizeRedirectTarget(next);
+  if (safeNext === "/") {
+    return "/login";
+  }
+  return `/login?next=${encodeURIComponent(safeNext)}`;
+}
