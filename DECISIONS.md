@@ -52,3 +52,5 @@ All web dependencies are pinned to exact versions in `web/package.json` and lock
 | `jsdom` | 31.3.0 | 2026-12-16 | https://registry.npmjs.org/jsdom/latest |
 | `actions/setup-node` | v7.2.0 (`8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce`) | 2026-12-16 | https://github.com/actions/setup-node/releases/tag/v7.2.0 |
 | `pnpm/action-setup` | v6.1.1 (`73e46992e05b19abd31f2f3c20e0e7370d762115`) | 2026-12-16 | https://github.com/pnpm/action-setup/releases/tag/v6.1.1 |
+| `@playwright/test` | 1.66.0 | 2026-12-10 | https://registry.npmjs.org/@playwright/test/1.66.0 |
+| `actions/upload-artifact` | v7.0.2 (`cf430e030ddbb5b0abf93d22962f4752f3646cd9`) | 2026-12-17 | https://github.com/actions/upload-artifact/releases/tag/v7.0.2 |

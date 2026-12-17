@@ -76,3 +76,100 @@ jobs:
 
       - name: CSP check
         run: pnpm check:csp
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18.7
+        env:
+          POSTGRES_DB: flowloom
+          POSTGRES_USER: flowloom
+          POSTGRES_PASSWORD: e2e-only-not-secret
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U flowloom"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Build backend jar
+        working-directory: backend
+        run: ./gradlew :app-api:bootJar --no-daemon
+
+      - name: Generate per-run JWT secret
+        run: |
+          S=$(openssl rand -base64 48)
+          echo "::add-mask::$S"
+          echo "FLOWLOOM_JWT_SECRET=$S" >> "$GITHUB_ENV"
+
+      - name: Start backend
+        env:
+          FLOWLOOM_DB_URL: jdbc:postgresql://localhost:5432/flowloom
+          FLOWLOOM_DB_USER: flowloom
+          FLOWLOOM_DB_PASSWORD: e2e-only-not-secret
+        run: |
+          java -jar backend/app-api/build/libs/app-api-0.1.0-SNAPSHOT.jar > backend.log 2>&1 &
+          for i in $(seq 1 90); do
+            if curl -fs http://localhost:8080/actuator/health > /dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Backend failed to become healthy within 90 seconds"
+          tail -n 100 backend.log
+          exit 1
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.node-version
+
+      - name: Install web dependencies
+        working-directory: web
+        run: pnpm install --frozen-lockfile
+
+      - name: Build web app
+        working-directory: web
+        run: pnpm build
+
+      - name: Install Playwright Chromium
+        working-directory: web
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run E2E tests
+        working-directory: web
+        env:
+          FLOWLOOM_API_URL: http://localhost:8080
+        run: pnpm e2e
+
+      - name: Upload E2E failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-failure-artifacts
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            web/playwright-report
+            web/test-results
+            backend.log
