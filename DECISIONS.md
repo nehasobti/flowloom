@@ -28,6 +28,8 @@ The Gradle distribution checksum is pinned in `backend/gradle/wrapper/gradle-wra
 
 The PostgreSQL image tag (`postgres:18.7`) appears in `deploy/compose.yaml` and in `backend/persistence/src/testFixtures/java/io/flowloom/persistence/PostgresTestImages.java` and must be updated together.
 
+Workflow graph property tests in `engine-core` use seeded JUnit 6 tests rather than jqwik; see [ADR 0013](docs/adr/0013-workflow-graph-model.md).
+
 ## Web
 
 All web dependencies are pinned to exact versions in `web/package.json` and locked in `web/pnpm-lock.yaml`.
