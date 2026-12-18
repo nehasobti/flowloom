@@ -1,0 +1,45 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { CanvasTopBar } from "./CanvasTopBar";
+
+afterEach(cleanup);
+
+describe("CanvasTopBar", () => {
+  it("shows Ready when there are no validation errors", () => {
+    render(
+      <CanvasTopBar workspaceSlug="acme" workflowName="Lead routing" revision={2} errors={[]} />,
+    );
+
+    expect(screen.getByRole("heading", { name: "Lead routing" })).toBeTruthy();
+    expect(screen.getByText("v2")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("Ready");
+    expect(screen.getByRole("link", { name: /Workflows/ }).getAttribute("href")).toBe("/w/acme");
+  });
+
+  it("shows singular and plural problem counts when validation errors exist", () => {
+    const { rerender } = render(
+      <CanvasTopBar
+        workspaceSlug="acme"
+        workflowName="Blank flow"
+        revision={1}
+        errors={[{ code: "EMPTY_GRAPH", nodeId: null, message: "Graph must not be empty" }]}
+      />,
+    );
+
+    expect(screen.getByRole("status").textContent).toBe("1 problem");
+
+    rerender(
+      <CanvasTopBar
+        workspaceSlug="acme"
+        workflowName="Broken flow"
+        revision={4}
+        errors={[
+          { code: "NO_TRIGGER", nodeId: null, message: "No trigger" },
+          { code: "UNREACHABLE_NODE", nodeId: "n1", message: "Unreachable" },
+        ]}
+      />,
+    );
+
+    expect(screen.getByRole("status").textContent).toBe("2 problems");
+  });
+});

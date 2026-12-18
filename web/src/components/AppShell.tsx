@@ -7,14 +7,25 @@ import menuStyles from "./Menu.module.css";
 import { ThemeToggle } from "./ThemeToggle";
 import styles from "./AppShell.module.css";
 
+export type WorkspaceNavSection = "workflows" | "members";
+
 export interface AppShellProps {
   displayName: string;
   workspaces: WorkspaceItem[];
   currentWorkspace?: WorkspaceItem;
+  activeNav?: WorkspaceNavSection;
+  fullBleed?: boolean;
   children: ReactNode;
 }
 
-export function AppShell({ displayName, workspaces, currentWorkspace, children }: AppShellProps) {
+export function AppShell({
+  displayName,
+  workspaces,
+  currentWorkspace,
+  activeNav,
+  fullBleed = false,
+  children,
+}: AppShellProps) {
   const switcherLabel = currentWorkspace ? currentWorkspace.name : "Workspaces";
 
   return (
@@ -65,7 +76,38 @@ export function AppShell({ displayName, workspaces, currentWorkspace, children }
         </div>
       </header>
 
-      <main className={styles.main}>{children}</main>
+      <div className={styles.body}>
+        {currentWorkspace ? (
+          <aside className={styles.sidebar}>
+            <nav aria-label="Workspace navigation" className={styles.nav}>
+              <Link
+                href={`/w/${currentWorkspace.slug}`}
+                className={
+                  activeNav === "workflows"
+                    ? `${styles.navLink} ${styles.navLinkActive}`
+                    : styles.navLink
+                }
+                aria-current={activeNav === "workflows" ? "page" : undefined}
+              >
+                Workflows
+              </Link>
+              <Link
+                href={`/w/${currentWorkspace.slug}/members`}
+                className={
+                  activeNav === "members"
+                    ? `${styles.navLink} ${styles.navLinkActive}`
+                    : styles.navLink
+                }
+                aria-current={activeNav === "members" ? "page" : undefined}
+              >
+                Members
+              </Link>
+            </nav>
+          </aside>
+        ) : null}
+
+        <main className={fullBleed ? styles.mainFullBleed : styles.main}>{children}</main>
+      </div>
     </div>
   );
 }

@@ -50,6 +50,8 @@ test("Phase 1 end-to-end: signup, create workspace, invite, accept, reuse, and k
 
     await ownerPage.getByRole("button", { name: "Create workspace" }).click();
     await expect(ownerPage).toHaveURL(new RegExp(`/w/${slug}$`));
+    await ownerPage.getByRole("link", { name: "Members" }).click();
+    await expect(ownerPage).toHaveURL(new RegExp(`/w/${slug}/members$`));
     await expect(ownerPage.getByText("Your role: owner")).toBeVisible();
 
     // c. Owner invites invitee as editor
@@ -77,6 +79,8 @@ test("Phase 1 end-to-end: signup, create workspace, invite, accept, reuse, and k
     await inviteePage.getByRole("button", { name: "Accept invitation" }).click();
 
     await expect(inviteePage).toHaveURL(new RegExp(`/w/${slug}$`));
+    await inviteePage.getByRole("link", { name: "Members" }).click();
+    await expect(inviteePage).toHaveURL(new RegExp(`/w/${slug}/members$`));
     await expect(inviteePage.getByText("Your role: editor")).toBeVisible();
     await expect(inviteePage.getByRole("heading", { name: "Invite a member" })).toHaveCount(0);
 
@@ -89,7 +93,7 @@ test("Phase 1 end-to-end: signup, create workspace, invite, accept, reuse, and k
     ).toBeVisible();
 
     // f. Invitee logs out via keyboard in the user menu
-    await inviteePage.goto(`/w/${slug}`);
+    await inviteePage.goto(`/w/${slug}/members`);
     await expect(inviteePage.getByText("Your role: editor")).toBeVisible();
 
     const userMenuButton = inviteePage.getByRole("button", { name: "User menu" });
