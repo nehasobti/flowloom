@@ -65,7 +65,8 @@ class JdbcRefreshTokenRepositoryTest {
   @BeforeEach
   void setUp() {
     jdbcClient
-        .sql("TRUNCATE TABLE workflows, invitations, refresh_tokens, members, workspaces, users")
+        .sql(
+            "TRUNCATE TABLE jobs, node_executions, workflow_runs, workflows, invitations, refresh_tokens, members, workspaces, users")
         .update();
     alice =
         userRepository.create(

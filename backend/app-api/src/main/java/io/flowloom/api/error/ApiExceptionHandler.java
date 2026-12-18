@@ -1,10 +1,16 @@
 package io.flowloom.api.error;
 
+import io.flowloom.api.workflow.GraphErrorResponse;
 import io.flowloom.api.workflow.InvalidGraphPayloadException;
 import io.flowloom.api.workflow.PayloadTooLargeException;
+import io.flowloom.engine.graph.NodeId;
 import io.flowloom.security.identity.EmailAlreadyRegisteredException;
 import io.flowloom.security.identity.InvalidCredentialsException;
 import io.flowloom.security.identity.SignUpValidationException;
+import io.flowloom.security.run.NoManualTriggerException;
+import io.flowloom.security.run.RunInvalidWorkflowException;
+import io.flowloom.security.run.RunNotFoundException;
+import io.flowloom.security.run.UnsupportedNodeException;
 import io.flowloom.security.session.InvalidRefreshTokenException;
 import io.flowloom.security.workflow.WorkflowForbiddenException;
 import io.flowloom.security.workflow.WorkflowNotFoundException;
@@ -187,6 +193,46 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     ProblemDetail problem = ProblemDetail.forStatus(HttpStatusCode.valueOf(413));
     problem.setTitle("Payload too large");
     problem.setProperty("code", "payload_too_large");
+    return problem;
+  }
+
+  @ExceptionHandler(RunNotFoundException.class)
+  public ProblemDetail handleRunNotFound(RunNotFoundException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
+    problem.setTitle("Run not found");
+    problem.setProperty("code", "not_found");
+    return problem;
+  }
+
+  @ExceptionHandler(RunInvalidWorkflowException.class)
+  public ProblemDetail handleRunInvalidWorkflow(RunInvalidWorkflowException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatusCode.valueOf(422));
+    problem.setTitle("Workflow is invalid");
+    problem.setProperty("code", "invalid_workflow");
+    problem.setProperty(
+        "errors",
+        ex.errors().stream()
+            .map(e ->
+                new GraphErrorResponse(
+                    e.code().name(), e.nodeId() == null ? null : e.nodeId().value(), e.message()))
+            .toList());
+    return problem;
+  }
+
+  @ExceptionHandler(NoManualTriggerException.class)
+  public ProblemDetail handleNoManualTrigger(NoManualTriggerException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatusCode.valueOf(422));
+    problem.setTitle("No manual trigger");
+    problem.setProperty("code", "no_manual_trigger");
+    return problem;
+  }
+
+  @ExceptionHandler(UnsupportedNodeException.class)
+  public ProblemDetail handleUnsupportedNode(UnsupportedNodeException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatusCode.valueOf(422));
+    problem.setTitle("Unsupported node");
+    problem.setProperty("code", "unsupported_node");
+    problem.setProperty("nodeIds", ex.nodeIds().stream().map(NodeId::value).toList());
     return problem;
   }
 

@@ -42,7 +42,7 @@ class RefreshGraceEndpointTest {
   @BeforeEach
   void setUp() {
     jdbcTemplate.execute(
-        "TRUNCATE TABLE workflows, invitations, refresh_tokens, members, workspaces, users");
+        "TRUNCATE TABLE jobs, node_executions, workflow_runs, workflows, invitations, refresh_tokens, members, workspaces, users");
     client = RestTestClient.bindToServer().baseUrl("http://localhost:" + port).build();
   }
 

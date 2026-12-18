@@ -1,0 +1,19 @@
+spring:
+  application:
+    name: flowloom-worker
+  main:
+    web-application-type: none
+  datasource:
+    url: ${FLOWLOOM_DB_URL}
+    username: ${FLOWLOOM_DB_USER}
+    password: ${FLOWLOOM_DB_PASSWORD}
+  flyway:
+    enabled: false
+
+flowloom:
+  worker:
+    threads: 4
+    poll-interval: 200ms
+    lease: 30s
+    heartbeat-interval: 10s
+    reaper-interval: 10s

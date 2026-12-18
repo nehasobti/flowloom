@@ -33,6 +33,8 @@ Workflow graph property tests in `engine-core` use seeded JUnit 6 tests rather t
 
 Workflow draft storage, optimistic revisions, and JSONB serialization are documented in [ADR 0014](docs/adr/0014-workflow-drafts.md).
 
+Workflow run execution, PostgreSQL `SKIP LOCKED` job queue, leases, and fencing are documented in [ADR 0015](docs/adr/0015-run-execution.md).
+
 ## Web
 
 All web dependencies are pinned to exact versions in `web/package.json` and locked in `web/pnpm-lock.yaml`.
