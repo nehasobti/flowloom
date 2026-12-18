@@ -15,40 +15,49 @@ import org.junit.jupiter.api.Test;
 class HexagonalArchitectureTest {
 
   private static final List<String> FORBIDDEN_PREFIXES =
-      List.of("org.springframework.", "java.sql.", "javax.sql.", "com.fasterxml.");
+      List.of(
+          "org.springframework.", "java.sql.", "javax.sql.", "com.fasterxml.", "tools.jackson.");
 
   @Test
-  void engineCoreMainSourcesImportNoFrameworkDatabaseOrJsonLibraries() throws IOException {
-    Path mainSrc = Path.of("src", "main", "java");
-    assertTrue(Files.isDirectory(mainSrc), "Expected src/main/java directory to exist");
+  void pureDomainModulesImportNoFrameworkDatabaseOrJsonLibraries() throws IOException {
+    List<Path> moduleMainDirs =
+        List.of(
+            Path.of("src", "main", "java"),
+            Path.of("..", "node-sdk", "src", "main", "java"),
+            Path.of("..", "nodes-core", "src", "main", "java"));
 
     List<String> violations = new ArrayList<>();
-    int filesChecked = 0;
+    int totalFilesChecked = 0;
 
-    try (Stream<Path> paths = Files.walk(mainSrc)) {
-      List<Path> javaFiles = paths.filter(p -> p.toString().endsWith(".java")).toList();
-      filesChecked = javaFiles.size();
-      for (Path file : javaFiles) {
-        List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
-        for (String line : lines) {
-          String trimmed = line.trim();
-          if (!trimmed.startsWith("import ")) {
-            continue;
-          }
-          String imported = trimmed.substring("import ".length()).trim();
-          if (imported.startsWith("static ")) {
-            imported = imported.substring("static ".length()).trim();
-          }
-          for (String forbidden : FORBIDDEN_PREFIXES) {
-            if (imported.startsWith(forbidden)) {
-              violations.add(mainSrc.relativize(file) + ": " + trimmed);
+    for (Path mainSrc : moduleMainDirs) {
+      if (!Files.isDirectory(mainSrc)) {
+        continue;
+      }
+      try (Stream<Path> paths = Files.walk(mainSrc)) {
+        List<Path> javaFiles = paths.filter(p -> p.toString().endsWith(".java")).toList();
+        totalFilesChecked += javaFiles.size();
+        for (Path file : javaFiles) {
+          List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+          for (String line : lines) {
+            String trimmed = line.trim();
+            if (!trimmed.startsWith("import ")) {
+              continue;
+            }
+            String imported = trimmed.substring("import ".length()).trim();
+            if (imported.startsWith("static ")) {
+              imported = imported.substring("static ".length()).trim();
+            }
+            for (String forbidden : FORBIDDEN_PREFIXES) {
+              if (imported.startsWith(forbidden)) {
+                violations.add(mainSrc.normalize().relativize(file.normalize()) + ": " + trimmed);
+              }
             }
           }
         }
       }
     }
 
-    assertTrue(filesChecked > 0, "Expected at least one Java source file in engine-core");
-    assertEquals(List.of(), violations, "Forbidden imports found in engine-core main sources");
+    assertTrue(totalFilesChecked > 0, "Expected at least one Java source file to be checked");
+    assertEquals(List.of(), violations, "Forbidden imports found in pure domain modules");
   }
 }
