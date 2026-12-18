@@ -23,6 +23,7 @@ class HexagonalArchitectureTest {
     List<Path> moduleMainDirs =
         List.of(
             Path.of("src", "main", "java"),
+            Path.of("..", "expression", "src", "main", "java"),
             Path.of("..", "node-sdk", "src", "main", "java"),
             Path.of("..", "nodes-core", "src", "main", "java"));
 
@@ -49,6 +50,12 @@ class HexagonalArchitectureTest {
             }
             for (String forbidden : FORBIDDEN_PREFIXES) {
               if (imported.startsWith(forbidden)) {
+                violations.add(mainSrc.normalize().relativize(file.normalize()) + ": " + trimmed);
+              }
+            }
+            if (imported.startsWith("org.antlr.")) {
+              String normalized = file.toString().replace('\\', '/');
+              if (!normalized.contains("/io/flowloom/expression/internal/")) {
                 violations.add(mainSrc.normalize().relativize(file.normalize()) + ": " + trimmed);
               }
             }

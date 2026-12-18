@@ -25,6 +25,7 @@ All backend versions are managed centrally in `backend/gradle/libs.versions.toml
 | Spring Boot OAuth2 Resource Server Starter (`spring-boot-starter-security-oauth2-resource-server`) | 4.2.0 (Spring Security 7.2.0, from Spring Boot 4.2.0 BOM) | 2026-12-15 | https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.0/spring-boot-dependencies-4.2.0.pom |
 | Jackson 3 Databind (`tools.jackson.core:jackson-databind`) | from Spring Boot 4.2.0 BOM | 2026-12-18 | https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.0/spring-boot-dependencies-4.2.0.pom |
 | Apache HttpClient 5 (`org.apache.httpcomponents.client5:httpclient5`) | 5.6.5 (from Spring Boot 4.2.0 BOM) | 2026-12-18 | https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.0/spring-boot-dependencies-4.2.0.pom |
+| ANTLR 4 (`org.antlr:antlr4`, `org.antlr:antlr4-runtime`) | 4.13.2 | 2026-12-18 | https://github.com/antlr/antlr4/releases/tag/4.13.2 |
 
 The Gradle distribution checksum is pinned in `backend/gradle/wrapper/gradle-wrapper.properties` (`distributionSha256Sum`) and must be updated together with the Gradle version.
 
@@ -37,6 +38,8 @@ Workflow draft storage, optimistic revisions, and JSONB serialization are docume
 Workflow run execution, PostgreSQL `SKIP LOCKED` job queue, leases, and fencing are documented in [ADR 0015](docs/adr/0015-run-execution.md).
 
 Outbound HTTP transport, SSRF protection, webhook triggers, and the transactional outbox are documented in [ADR 0016](docs/adr/0016-http-webhooks-outbox.md).
+
+Expression language grammar, parser, AST, UTF-16 spans, safety limits, and JaCoCo coverage gate are documented in [ADR 0017](docs/adr/0017-expression-parser.md).
 
 ## Web
 
