@@ -60,6 +60,17 @@ class ExpressionErrorsAndTemplateTest {
     assertEquals(ExpressionErrorCode.INVALID_ESCAPE, badUniErr.code());
     assertEquals(new Span(1, 7, 1, 2), badUniErr.span());
 
+    // Lone surrogates rejected; valid surrogate pair gives emoji
+    for (String badSurr : java.util.List.of("'\\ud83d'", "'\\ude00'", "'\\ud83d\\u0041'")) {
+      ParseResult<Expr> r = ExpressionParser.parse(badSurr);
+      assertFalse(r.isOk(), () -> "Expected INVALID_ESCAPE for " + badSurr);
+      assertEquals(ExpressionErrorCode.INVALID_ESCAPE, r.errors().getFirst().code());
+      assertEquals(new Span(1, 7, 1, 2), r.errors().getFirst().span());
+    }
+    ParseResult<Expr> goodPair = ExpressionParser.parse("'\\ud83d\\ude00'");
+    assertTrue(goodPair.isOk(), () -> "Expected emoji, got " + goodPair.errors());
+    assertEquals("\uD83D\uDE00", ((Expr.StringLiteral) goodPair.value()).value());
+
     // INVALID_NUMBER (leading dot, hex, malformed)
     ParseResult<Expr> leadingDot = ExpressionParser.parse(".25");
     assertFalse(leadingDot.isOk());

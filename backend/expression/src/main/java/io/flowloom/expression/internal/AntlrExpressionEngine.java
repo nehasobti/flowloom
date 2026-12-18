@@ -858,9 +858,36 @@ public final class AntlrExpressionEngine {
           }
           case 'u' -> {
             if (i + 5 < end && isHex4(raw, i + 2)) {
-              int code = Integer.parseInt(raw.substring(i + 2, i + 6), 16);
-              sb.append((char) code);
-              i += 5;
+              char ch = (char) Integer.parseInt(raw.substring(i + 2, i + 6), 16);
+              if (Character.isLowSurrogate(ch)) {
+                errors.add(
+                    new ExpressionError(
+                        ExpressionErrorCode.INVALID_ESCAPE,
+                        "Invalid Unicode escape sequence",
+                        lineIndex.span(escStart, escStart + 6)));
+                i += 5;
+              } else if (Character.isHighSurrogate(ch)) {
+                if (i + 11 < end
+                    && raw.charAt(i + 6) == '\\'
+                    && raw.charAt(i + 7) == 'u'
+                    && isHex4(raw, i + 8)) {
+                  char low = (char) Integer.parseInt(raw.substring(i + 8, i + 12), 16);
+                  if (Character.isLowSurrogate(low)) {
+                    sb.append(ch).append(low);
+                    i += 11;
+                    break;
+                  }
+                }
+                errors.add(
+                    new ExpressionError(
+                        ExpressionErrorCode.INVALID_ESCAPE,
+                        "Invalid Unicode escape sequence",
+                        lineIndex.span(escStart, escStart + 6)));
+                i += 5;
+              } else {
+                sb.append(ch);
+                i += 5;
+              }
             } else {
               int escEnd = Math.min(end, i + 6);
               errors.add(

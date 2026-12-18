@@ -43,6 +43,8 @@ Expression language grammar, parser, AST, UTF-16 spans, safety limits, and JaCoC
 
 Expression evaluator value model, DECIMAL128 semantics, optional chaining, limits, and template rendering are documented in [ADR 0018](docs/adr/0018-expression-evaluator.md).
 
+Standard expression function library (82 functions), signatures, ReDoS budget, and generated docs are documented in [ADR 0019](docs/adr/0019-expression-functions.md).
+
 ## Web
 
 All web dependencies are pinned to exact versions in `web/package.json` and locked in `web/pnpm-lock.yaml`.

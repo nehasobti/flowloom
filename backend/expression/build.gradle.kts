@@ -31,6 +31,10 @@ spotless {
 }
 
 tasks.test {
+  systemProperty(
+    "flowloom.updateFunctionDocs",
+    System.getProperty("flowloom.updateFunctionDocs", "false"),
+  )
   finalizedBy(tasks.jacocoTestReport)
 }
 
