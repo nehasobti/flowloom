@@ -393,260 +393,191 @@ class EvaluatorFeaturesAndLimitsTest {
             userFailFn()));
   }
 
-  private static ExpressionFunction mapFn() {
+  private static ExpressionFunction simpleFn(
+      FunctionSignature sig,
+      java.util.function.BiFunction<List<Object>, CallContext, Object> impl) {
     return new ExpressionFunction() {
       @Override
-      public String name() {
-        return "map";
-      }
-
-      @Override
-      public int minArgs() {
-        return 2;
-      }
-
-      @Override
-      public int maxArgs() {
-        return 2;
-      }
-
-      @Override
-      public boolean isLambdaArg(int index) {
-        return index == 1;
+      public FunctionSignature signature() {
+        return sig;
       }
 
       @Override
       public Object call(List<Object> args, CallContext ctx) {
-        List<?> input = (List<?>) args.get(0);
-        LambdaValue fn = (LambdaValue) args.get(1);
-        ctx.checkArrayLength(input.size());
-        List<Object> out = new ArrayList<>(input.size());
-        for (int i = 0; i < input.size(); i++) {
-          ctx.chargeSteps(1);
-          out.add(fn.apply(input.get(i), BigDecimal.valueOf(i)));
-        }
-        return out;
+        return impl.apply(args, ctx);
       }
     };
+  }
+
+  private static ExpressionFunction mapFn() {
+    return simpleFn(
+        new FunctionSignature(
+            "map",
+            FunctionCategory.ARRAY,
+            List.of(ParamSpec.required("items", ValueType.ARRAY), ParamSpec.lambda("fn", 2)),
+            java.util.Set.of(ValueType.ARRAY),
+            "test map",
+            "map([1], x => x)",
+            "[1]"),
+        (args, ctx) -> {
+          List<?> input = (List<?>) args.get(0);
+          LambdaValue fn = (LambdaValue) args.get(1);
+          ctx.checkArrayLength(input.size());
+          List<Object> out = new ArrayList<>(input.size());
+          for (int i = 0; i < input.size(); i++) {
+            ctx.chargeSteps(1);
+            out.add(fn.apply(input.get(i), BigDecimal.valueOf(i)));
+          }
+          return out;
+        });
   }
 
   private static ExpressionFunction filterFn() {
-    return new ExpressionFunction() {
-      @Override
-      public String name() {
-        return "filter";
-      }
-
-      @Override
-      public int minArgs() {
-        return 2;
-      }
-
-      @Override
-      public int maxArgs() {
-        return 2;
-      }
-
-      @Override
-      public boolean isLambdaArg(int index) {
-        return index == 1;
-      }
-
-      @Override
-      public Object call(List<Object> args, CallContext ctx) {
-        List<?> input = (List<?>) args.get(0);
-        LambdaValue pred = (LambdaValue) args.get(1);
-        List<Object> out = new ArrayList<>();
-        for (Object item : input) {
-          ctx.chargeSteps(1);
-          Object keep = pred.apply(item);
-          if (Boolean.TRUE.equals(keep)) {
-            ctx.checkArrayLength(out.size() + 1);
-            out.add(item);
+    return simpleFn(
+        new FunctionSignature(
+            "filter",
+            FunctionCategory.ARRAY,
+            List.of(ParamSpec.required("items", ValueType.ARRAY), ParamSpec.lambda("pred", 1)),
+            java.util.Set.of(ValueType.ARRAY),
+            "test filter",
+            "filter([1], x => true)",
+            "[1]"),
+        (args, ctx) -> {
+          List<?> input = (List<?>) args.get(0);
+          LambdaValue pred = (LambdaValue) args.get(1);
+          List<Object> out = new ArrayList<>();
+          for (Object item : input) {
+            ctx.chargeSteps(1);
+            Object keep = pred.apply(item);
+            if (Boolean.TRUE.equals(keep)) {
+              ctx.checkArrayLength(out.size() + 1);
+              out.add(item);
+            }
           }
-        }
-        return out;
-      }
-    };
+          return out;
+        });
   }
 
   private static ExpressionFunction lenFn() {
-    return new ExpressionFunction() {
-      @Override
-      public String name() {
-        return "len";
-      }
-
-      @Override
-      public int minArgs() {
-        return 1;
-      }
-
-      @Override
-      public int maxArgs() {
-        return 1;
-      }
-
-      @Override
-      public Object call(List<Object> args, CallContext ctx) {
-        Object v = args.getFirst();
-        if (v instanceof List<?> l) {
-          return BigDecimal.valueOf(l.size());
-        }
-        if (v instanceof String s) {
-          return BigDecimal.valueOf(s.codePointCount(0, s.length()));
-        }
-        throw new IllegalArgumentException("Expected array or string");
-      }
-    };
+    return simpleFn(
+        new FunctionSignature(
+            "len",
+            FunctionCategory.UTIL,
+            List.of(ParamSpec.required("value", ValueType.ARRAY, ValueType.STRING)),
+            java.util.Set.of(ValueType.NUMBER),
+            "test len",
+            "len([1])",
+            "1"),
+        (args, ctx) -> {
+          Object v = args.getFirst();
+          if (v instanceof List<?> l) {
+            return BigDecimal.valueOf(l.size());
+          }
+          if (v instanceof String s) {
+            return BigDecimal.valueOf(s.codePointCount(0, s.length()));
+          }
+          throw new IllegalArgumentException("Expected array or string");
+        });
   }
 
   private static ExpressionFunction spinFn() {
-    return new ExpressionFunction() {
-      @Override
-      public String name() {
-        return "spin";
-      }
-
-      @Override
-      public int minArgs() {
-        return 2;
-      }
-
-      @Override
-      public int maxArgs() {
-        return 2;
-      }
-
-      @Override
-      public boolean isLambdaArg(int index) {
-        return index == 1;
-      }
-
-      @Override
-      public Object call(List<Object> args, CallContext ctx) {
-        int count = ((BigDecimal) args.get(0)).intValue();
-        LambdaValue fn = (LambdaValue) args.get(1);
-        Object last = null;
-        for (int i = 0; i < count; i++) {
-          last = fn.apply(BigDecimal.valueOf(i));
-        }
-        return last;
-      }
-    };
+    return simpleFn(
+        new FunctionSignature(
+            "spin",
+            FunctionCategory.UTIL,
+            List.of(ParamSpec.required("n", ValueType.NUMBER), ParamSpec.lambda("fn", 1)),
+            java.util.Set.of(ValueType.ANY),
+            "test spin",
+            "spin(1, i => i)",
+            "0"),
+        (args, ctx) -> {
+          int count = ((BigDecimal) args.get(0)).intValue();
+          LambdaValue fn = (LambdaValue) args.get(1);
+          Object last = null;
+          for (int i = 0; i < count; i++) {
+            last = fn.apply(BigDecimal.valueOf(i));
+          }
+          return last;
+        });
   }
 
   private static ExpressionFunction doubleStrFn() {
-    return new ExpressionFunction() {
-      @Override
-      public String name() {
-        return "doubleStr";
-      }
-
-      @Override
-      public int minArgs() {
-        return 2;
-      }
-
-      @Override
-      public int maxArgs() {
-        return 2;
-      }
-
-      @Override
-      public Object call(List<Object> args, CallContext ctx) {
-        String s = (String) args.get(0);
-        int times = ((BigDecimal) args.get(1)).intValue();
-        for (int i = 0; i < times; i++) {
-          ctx.chargeSteps(1);
-          long nextLen = (long) s.length() * 2L;
-          if (nextLen > Integer.MAX_VALUE) {
-            ctx.checkStringLength(Integer.MAX_VALUE);
+    return simpleFn(
+        new FunctionSignature(
+            "doubleStr",
+            FunctionCategory.STRING,
+            List.of(
+                ParamSpec.required("text", ValueType.STRING),
+                ParamSpec.required("times", ValueType.NUMBER)),
+            java.util.Set.of(ValueType.STRING),
+            "test doubleStr",
+            "doubleStr('a', 1)",
+            "\"aa\""),
+        (args, ctx) -> {
+          String s = (String) args.get(0);
+          int times = ((BigDecimal) args.get(1)).intValue();
+          for (int i = 0; i < times; i++) {
+            ctx.chargeSteps(1);
+            long nextLen = (long) s.length() * 2L;
+            if (nextLen > Integer.MAX_VALUE) {
+              ctx.checkStringLength(Integer.MAX_VALUE);
+            }
+            ctx.checkStringLength((int) nextLen);
+            s = s + s;
           }
-          ctx.checkStringLength((int) nextLen);
-          s = s + s;
-        }
-        return s;
-      }
-    };
+          return s;
+        });
   }
 
   private static ExpressionFunction rangeFn() {
-    return new ExpressionFunction() {
-      @Override
-      public String name() {
-        return "range";
-      }
-
-      @Override
-      public int minArgs() {
-        return 1;
-      }
-
-      @Override
-      public int maxArgs() {
-        return 1;
-      }
-
-      @Override
-      public Object call(List<Object> args, CallContext ctx) {
-        int n = ((BigDecimal) args.get(0)).intValue();
-        ctx.checkArrayLength(n);
-        List<Object> out = new ArrayList<>(n);
-        for (int i = 0; i < n; i++) {
-          ctx.chargeSteps(1);
-          out.add(BigDecimal.valueOf(i));
-        }
-        return out;
-      }
-    };
+    return simpleFn(
+        new FunctionSignature(
+            "range",
+            FunctionCategory.ARRAY,
+            List.of(ParamSpec.required("n", ValueType.NUMBER)),
+            java.util.Set.of(ValueType.ARRAY),
+            "test range",
+            "range(1)",
+            "[0]"),
+        (args, ctx) -> {
+          int n = ((BigDecimal) args.get(0)).intValue();
+          ctx.checkArrayLength(n);
+          List<Object> out = new ArrayList<>(n);
+          for (int i = 0; i < n; i++) {
+            ctx.chargeSteps(1);
+            out.add(BigDecimal.valueOf(i));
+          }
+          return out;
+        });
   }
 
   private static ExpressionFunction explodeFn() {
-    return new ExpressionFunction() {
-      @Override
-      public String name() {
-        return "explode";
-      }
-
-      @Override
-      public int minArgs() {
-        return 0;
-      }
-
-      @Override
-      public int maxArgs() {
-        return 0;
-      }
-
-      @Override
-      public Object call(List<Object> args, CallContext ctx) {
-        throw new IllegalStateException("secret-internal-detail");
-      }
-    };
+    return simpleFn(
+        new FunctionSignature(
+            "explode",
+            FunctionCategory.UTIL,
+            List.of(),
+            java.util.Set.of(ValueType.ANY),
+            "test explode",
+            "explode()",
+            "null"),
+        (args, ctx) -> {
+          throw new IllegalStateException("secret-internal-detail");
+        });
   }
 
   private static ExpressionFunction userFailFn() {
-    return new ExpressionFunction() {
-      @Override
-      public String name() {
-        return "userFail";
-      }
-
-      @Override
-      public int minArgs() {
-        return 0;
-      }
-
-      @Override
-      public int maxArgs() {
-        return 0;
-      }
-
-      @Override
-      public Object call(List<Object> args, CallContext ctx) {
-        throw new FunctionException("Invalid date format");
-      }
-    };
+    return simpleFn(
+        new FunctionSignature(
+            "userFail",
+            FunctionCategory.UTIL,
+            List.of(),
+            java.util.Set.of(ValueType.ANY),
+            "test userFail",
+            "userFail()",
+            "null"),
+        (args, ctx) -> {
+          throw new FunctionException("Invalid date format");
+        });
   }
 }
