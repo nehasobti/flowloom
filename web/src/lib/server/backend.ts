@@ -1,4 +1,13 @@
 import type {
+  NodeExecutionResponse,
+  NodeExecutionStatus,
+  RunDetailResponse,
+  RunErrorDetail,
+  RunStatus,
+  RunSummaryResponse,
+  StartRunResponse,
+} from "@/lib/run-types";
+import type {
   GraphErrorResponse,
   SaveWorkflowDraftInput,
   WorkflowEdge,
@@ -848,6 +857,352 @@ export async function saveWorkflowDraft(
   }
   if (response.status === 409) {
     return { kind: "conflict" };
+  }
+  return { kind: "unavailable" };
+}
+
+export type StartRunErrorCode =
+  | "invalid_workflow"
+  | "no_manual_trigger"
+  | "unsupported_node"
+  | "payload_too_large"
+  | "invalid_payload"
+  | "forbidden"
+  | "not_found"
+  | "unavailable";
+
+export type StartRunResult =
+  | { kind: "ok"; data: StartRunResponse }
+  | { kind: "unauthorized" }
+  | { kind: "error"; code: StartRunErrorCode; message: string };
+
+function isRunStatus(value: unknown): value is RunStatus {
+  return value === "queued" || value === "running" || value === "succeeded" || value === "failed";
+}
+
+function isNodeExecutionStatus(value: unknown): value is NodeExecutionStatus {
+  return value === "queued" || value === "running" || value === "succeeded" || value === "failed";
+}
+
+function isNullableString(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+
+function isNullableRecord(value: unknown): value is Record<string, unknown> | null {
+  return value === null || (isRecord(value) && !Array.isArray(value));
+}
+
+function parseRunErrorDetail(body: unknown): RunErrorDetail | null | undefined {
+  if (body === null || body === undefined) {
+    return null;
+  }
+  if (!isRecord(body) || typeof body.code !== "string" || typeof body.message !== "string") {
+    return undefined;
+  }
+  return { code: body.code, message: body.message };
+}
+
+function parseStartRunResponse(body: unknown): StartRunResponse | null {
+  if (!isRecord(body) || typeof body.id !== "string" || !isRunStatus(body.status)) {
+    return null;
+  }
+  return { id: body.id, status: body.status };
+}
+
+function parseRunSummary(body: unknown): RunSummaryResponse | null {
+  if (
+    !isRecord(body) ||
+    typeof body.id !== "string" ||
+    !isRunStatus(body.status) ||
+    typeof body.createdAt !== "string" ||
+    !isNullableString(body.startedAt) ||
+    !isNullableString(body.finishedAt)
+  ) {
+    return null;
+  }
+  return {
+    id: body.id,
+    status: body.status,
+    createdAt: body.createdAt,
+    startedAt: body.startedAt,
+    finishedAt: body.finishedAt,
+  };
+}
+
+function parseRunList(body: unknown): RunSummaryResponse[] | null {
+  if (!isRecord(body) || !Array.isArray(body.runs)) {
+    return null;
+  }
+  const runs: RunSummaryResponse[] = [];
+  for (const entry of body.runs) {
+    const parsed = parseRunSummary(entry);
+    if (!parsed) {
+      return null;
+    }
+    runs.push(parsed);
+  }
+  return runs;
+}
+
+function parseNodeExecution(body: unknown): NodeExecutionResponse | null {
+  if (
+    !isRecord(body) ||
+    typeof body.nodeId !== "string" ||
+    typeof body.name !== "string" ||
+    !isWorkflowNodeType(body.type) ||
+    !isNodeExecutionStatus(body.status) ||
+    typeof body.attempt !== "number" ||
+    !isNullableRecord(body.input) ||
+    !isNullableRecord(body.output) ||
+    !isNullableString(body.outputPort) ||
+    !isNullableString(body.startedAt) ||
+    !isNullableString(body.finishedAt)
+  ) {
+    return null;
+  }
+  const error = parseRunErrorDetail(body.error);
+  if (error === undefined) {
+    return null;
+  }
+  return {
+    nodeId: body.nodeId,
+    name: body.name,
+    type: body.type,
+    status: body.status,
+    attempt: body.attempt,
+    input: body.input,
+    output: body.output,
+    outputPort: body.outputPort,
+    error,
+    startedAt: body.startedAt,
+    finishedAt: body.finishedAt,
+  };
+}
+
+function parseRunDetail(body: unknown): RunDetailResponse | null {
+  if (
+    !isRecord(body) ||
+    typeof body.id !== "string" ||
+    typeof body.workflowId !== "string" ||
+    !isRunStatus(body.status) ||
+    typeof body.triggerType !== "string" ||
+    !isRecord(body.payload) ||
+    Array.isArray(body.payload) ||
+    typeof body.createdAt !== "string" ||
+    !isNullableString(body.startedAt) ||
+    !isNullableString(body.finishedAt) ||
+    !Array.isArray(body.nodes)
+  ) {
+    return null;
+  }
+  const error = parseRunErrorDetail(body.error);
+  if (error === undefined) {
+    return null;
+  }
+  const nodes: NodeExecutionResponse[] = [];
+  for (const entry of body.nodes) {
+    const parsed = parseNodeExecution(entry);
+    if (!parsed) {
+      return null;
+    }
+    nodes.push(parsed);
+  }
+  return {
+    id: body.id,
+    workflowId: body.workflowId,
+    status: body.status,
+    triggerType: body.triggerType,
+    payload: body.payload,
+    createdAt: body.createdAt,
+    startedAt: body.startedAt,
+    finishedAt: body.finishedAt,
+    error,
+    nodes,
+  };
+}
+
+export function mapStartRunError(
+  status: number,
+  body: unknown,
+): { code: StartRunErrorCode; message: string } {
+  const problemCode = isRecord(body) && typeof body.code === "string" ? body.code : null;
+
+  if (status === 422) {
+    if (problemCode === "invalid_workflow") {
+      return {
+        code: "invalid_workflow",
+        message: "Fix the workflow validation problems before running.",
+      };
+    }
+    if (problemCode === "no_manual_trigger") {
+      return {
+        code: "no_manual_trigger",
+        message: "Add a Manual trigger to run this workflow from here.",
+      };
+    }
+    if (problemCode === "unsupported_node") {
+      return {
+        code: "unsupported_node",
+        message: "This workflow includes a step type that cannot be run yet.",
+      };
+    }
+  }
+  if (status === 413) {
+    return {
+      code: "payload_too_large",
+      message: "Test data is too large. Maximum size is 256 KiB.",
+    };
+  }
+  if (status === 400) {
+    return {
+      code: "invalid_payload",
+      message: "Test data must be a valid JSON object.",
+    };
+  }
+  if (status === 403) {
+    return {
+      code: "forbidden",
+      message: "You do not have permission to run this workflow.",
+    };
+  }
+  if (status === 404) {
+    return {
+      code: "not_found",
+      message: "Workflow not found.",
+    };
+  }
+  return {
+    code: "unavailable",
+    message: "Flowloom is unavailable. Try again in a moment.",
+  };
+}
+
+export async function startRun(
+  accessToken: string,
+  workspaceId: string,
+  workflowId: string,
+  payload: Record<string, unknown>,
+  fetchImpl: FetchLike = globalThis.fetch,
+  baseUrl: string = getApiBaseUrl(),
+): Promise<StartRunResult> {
+  let response: Response;
+  try {
+    response = await fetchImpl(
+      `${baseUrl}/api/v1/workspaces/${encodeURIComponent(workspaceId)}/workflows/${encodeURIComponent(workflowId)}/runs`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ payload }),
+        cache: "no-store",
+      },
+    );
+  } catch {
+    return {
+      kind: "error",
+      code: "unavailable",
+      message: "Flowloom is unavailable. Try again in a moment.",
+    };
+  }
+
+  if (response.status === 202 || response.status === 201 || response.status === 200) {
+    const started = parseStartRunResponse(await readJsonSafely(response));
+    return started
+      ? { kind: "ok", data: started }
+      : {
+          kind: "error",
+          code: "unavailable",
+          message: "Flowloom is unavailable. Try again in a moment.",
+        };
+  }
+  if (response.status === 401) {
+    return { kind: "unauthorized" };
+  }
+  const body = await readJsonSafely(response);
+  const mapped = mapStartRunError(response.status, body);
+  return { kind: "error", code: mapped.code, message: mapped.message };
+}
+
+export async function listRuns(
+  accessToken: string,
+  workspaceId: string,
+  workflowId: string,
+  fetchImpl: FetchLike = globalThis.fetch,
+  baseUrl: string = getApiBaseUrl(),
+): Promise<BackendResult<RunSummaryResponse[]>> {
+  let response: Response;
+  try {
+    response = await fetchImpl(
+      `${baseUrl}/api/v1/workspaces/${encodeURIComponent(workspaceId)}/workflows/${encodeURIComponent(workflowId)}/runs`,
+      {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          Accept: "application/json",
+        },
+        cache: "no-store",
+      },
+    );
+  } catch {
+    return { kind: "unavailable" };
+  }
+
+  if (response.status === 200) {
+    const runs = parseRunList(await readJsonSafely(response));
+    return runs ? { kind: "ok", data: runs } : { kind: "unavailable" };
+  }
+  if (response.status === 401) {
+    return { kind: "unauthorized" };
+  }
+  if (response.status === 403) {
+    return { kind: "forbidden" };
+  }
+  if (response.status === 404) {
+    return { kind: "notFound" };
+  }
+  return { kind: "unavailable" };
+}
+
+export async function getRun(
+  accessToken: string,
+  workspaceId: string,
+  workflowId: string,
+  runId: string,
+  fetchImpl: FetchLike = globalThis.fetch,
+  baseUrl: string = getApiBaseUrl(),
+): Promise<BackendResult<RunDetailResponse>> {
+  let response: Response;
+  try {
+    response = await fetchImpl(
+      `${baseUrl}/api/v1/workspaces/${encodeURIComponent(workspaceId)}/workflows/${encodeURIComponent(workflowId)}/runs/${encodeURIComponent(runId)}`,
+      {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          Accept: "application/json",
+        },
+        cache: "no-store",
+      },
+    );
+  } catch {
+    return { kind: "unavailable" };
+  }
+
+  if (response.status === 200) {
+    const detail = parseRunDetail(await readJsonSafely(response));
+    return detail ? { kind: "ok", data: detail } : { kind: "unavailable" };
+  }
+  if (response.status === 401) {
+    return { kind: "unauthorized" };
+  }
+  if (response.status === 403) {
+    return { kind: "forbidden" };
+  }
+  if (response.status === 404) {
+    return { kind: "notFound" };
   }
   return { kind: "unavailable" };
 }

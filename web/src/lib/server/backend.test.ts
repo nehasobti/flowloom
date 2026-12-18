@@ -3,11 +3,14 @@ import {
   acceptInvitation,
   createInvitation,
   createWorkspace,
+  getRun,
   getWorkspace,
+  listRuns,
   listWorkspaces,
   login,
   refreshSession,
   signUp,
+  startRun,
   type FetchLike,
 } from "./backend";
 
@@ -424,5 +427,136 @@ describe("backend client", () => {
         API_BASE,
       ),
     ).toEqual({ kind: "unavailable" });
+  });
+
+  it("maps startRun, listRuns, getRun, and all run error codes", async () => {
+    expect(
+      await startRun(
+        "at-1",
+        "ws-1",
+        "wf-1",
+        { name: "Dana" },
+        async () => jsonResponse(202, { id: "run-1", status: "queued" }),
+        API_BASE,
+      ),
+    ).toEqual({ kind: "ok", data: { id: "run-1", status: "queued" } });
+
+    expect(
+      await startRun(
+        "at-1",
+        "ws-1",
+        "wf-1",
+        {},
+        async () => jsonResponse(422, { code: "invalid_workflow", title: "Workflow is invalid" }),
+        API_BASE,
+      ),
+    ).toMatchObject({ kind: "error", code: "invalid_workflow" });
+
+    expect(
+      await startRun(
+        "at-1",
+        "ws-1",
+        "wf-1",
+        {},
+        async () => jsonResponse(422, { code: "no_manual_trigger" }),
+        API_BASE,
+      ),
+    ).toMatchObject({ kind: "error", code: "no_manual_trigger" });
+
+    expect(
+      await startRun(
+        "at-1",
+        "ws-1",
+        "wf-1",
+        {},
+        async () => jsonResponse(422, { code: "unsupported_node" }),
+        API_BASE,
+      ),
+    ).toMatchObject({ kind: "error", code: "unsupported_node" });
+
+    expect(
+      await startRun(
+        "at-1",
+        "ws-1",
+        "wf-1",
+        {},
+        async () => jsonResponse(413, { code: "payload_too_large" }),
+        API_BASE,
+      ),
+    ).toMatchObject({ kind: "error", code: "payload_too_large" });
+
+    expect(
+      await startRun(
+        "at-1",
+        "ws-1",
+        "wf-1",
+        {},
+        async () => jsonResponse(400, { code: "invalid_graph" }),
+        API_BASE,
+      ),
+    ).toMatchObject({ kind: "error", code: "invalid_payload" });
+
+    expect(
+      await startRun("at-1", "ws-1", "wf-1", {}, async () => jsonResponse(403, {}), API_BASE),
+    ).toMatchObject({ kind: "error", code: "forbidden" });
+
+    expect(
+      await startRun("at-1", "ws-1", "wf-1", {}, async () => jsonResponse(404, {}), API_BASE),
+    ).toMatchObject({ kind: "error", code: "not_found" });
+
+    expect(
+      await listRuns(
+        "at-1",
+        "ws-1",
+        "wf-1",
+        async () =>
+          jsonResponse(200, {
+            runs: [
+              {
+                id: "run-1",
+                status: "succeeded",
+                createdAt: "2026-12-18T10:00:00Z",
+                startedAt: "2026-12-18T10:00:01Z",
+                finishedAt: "2026-12-18T10:00:02Z",
+              },
+            ],
+          }),
+        API_BASE,
+      ),
+    ).toEqual({
+      kind: "ok",
+      data: [
+        {
+          id: "run-1",
+          status: "succeeded",
+          createdAt: "2026-12-18T10:00:00Z",
+          startedAt: "2026-12-18T10:00:01Z",
+          finishedAt: "2026-12-18T10:00:02Z",
+        },
+      ],
+    });
+
+    expect(
+      await getRun(
+        "at-1",
+        "ws-1",
+        "wf-1",
+        "run-1",
+        async () =>
+          jsonResponse(200, {
+            id: "run-1",
+            workflowId: "wf-1",
+            status: "succeeded",
+            triggerType: "manual",
+            payload: { amount: 250 },
+            createdAt: "2026-12-18T10:00:00Z",
+            startedAt: "2026-12-18T10:00:01Z",
+            finishedAt: "2026-12-18T10:00:02Z",
+            error: null,
+            nodes: [],
+          }),
+        API_BASE,
+      ),
+    ).toMatchObject({ kind: "ok", data: { id: "run-1", status: "succeeded" } });
   });
 });
