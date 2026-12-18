@@ -41,6 +41,8 @@ Outbound HTTP transport, SSRF protection, webhook triggers, and the transactiona
 
 Expression language grammar, parser, AST, UTF-16 spans, safety limits, and JaCoCo coverage gate are documented in [ADR 0017](docs/adr/0017-expression-parser.md).
 
+Expression evaluator value model, DECIMAL128 semantics, optional chaining, limits, and template rendering are documented in [ADR 0018](docs/adr/0018-expression-evaluator.md).
+
 ## Web
 
 All web dependencies are pinned to exact versions in `web/package.json` and locked in `web/pnpm-lock.yaml`.
