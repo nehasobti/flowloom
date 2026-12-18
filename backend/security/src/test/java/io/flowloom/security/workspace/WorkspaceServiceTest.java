@@ -132,6 +132,17 @@ class WorkspaceServiceTest {
   }
 
   @Test
+  void workspacePolicyChecksWorkflowPermissionsForEveryRole() {
+    for (Role role : Role.values()) {
+      assertTrue(WorkspacePolicy.allows(role, Permission.WORKFLOW_VIEW));
+    }
+    assertTrue(WorkspacePolicy.allows(Role.OWNER, Permission.WORKFLOW_EDIT));
+    assertTrue(WorkspacePolicy.allows(Role.ADMIN, Permission.WORKFLOW_EDIT));
+    assertTrue(WorkspacePolicy.allows(Role.EDITOR, Permission.WORKFLOW_EDIT));
+    assertEquals(false, WorkspacePolicy.allows(Role.VIEWER, Permission.WORKFLOW_EDIT));
+  }
+
+  @Test
   void roleFromDatabaseRejectsUnknownRole() {
     assertEquals(Role.OWNER, Role.fromDatabase("owner"));
     assertEquals(Role.ADMIN, Role.fromDatabase("admin"));

@@ -9,6 +9,7 @@ dependencies {
   implementation(libs.spring.jdbc)
   implementation(libs.flyway.core)
   implementation(libs.postgresql)
+  implementation(libs.jackson.databind)
   runtimeOnly(libs.flyway.database.postgresql)
 
   testImplementation(libs.testcontainers.postgresql)

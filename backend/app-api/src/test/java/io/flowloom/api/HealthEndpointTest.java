@@ -114,12 +114,13 @@ class HealthEndpointTest {
             String.class);
     assertTrue(
         tables.containsAll(
-            List.of("invitations", "members", "refresh_tokens", "users", "workspaces")));
+            List.of(
+                "invitations", "members", "refresh_tokens", "users", "workflows", "workspaces")));
 
     List<String> appliedVersions =
         jdbcTemplate.queryForList(
             "SELECT version FROM flyway_schema_history WHERE success = true ORDER BY installed_rank",
             String.class);
-    assertEquals(List.of("1", "2", "3"), appliedVersions);
+    assertEquals(List.of("1", "2", "3", "4"), appliedVersions);
   }
 }

@@ -75,7 +75,7 @@ class JdbcInvitationRepositoryTest {
   @BeforeEach
   void setUp() {
     jdbcClient
-        .sql("TRUNCATE TABLE invitations, refresh_tokens, members, workspaces, users")
+        .sql("TRUNCATE TABLE workflows, invitations, refresh_tokens, members, workspaces, users")
         .update();
     owner =
         userRepository.create(

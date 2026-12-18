@@ -1,0 +1,178 @@
+package io.flowloom.api.workflow;
+
+import io.flowloom.api.security.AuthenticatedUser;
+import io.flowloom.engine.graph.GraphError;
+import io.flowloom.persistence.workflow.WorkflowGraphJson;
+import io.flowloom.security.identity.UserId;
+import io.flowloom.security.workflow.Workflow;
+import io.flowloom.security.workflow.WorkflowId;
+import io.flowloom.security.workflow.WorkflowNotFoundException;
+import io.flowloom.security.workflow.WorkflowService;
+import io.flowloom.security.workflow.WorkflowSummary;
+import io.flowloom.security.workflow.WorkflowWithErrors;
+import io.flowloom.security.workspace.WorkspaceId;
+import io.flowloom.security.workspace.WorkspaceNotFoundException;
+import jakarta.servlet.http.HttpServletRequest;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/v1/workspaces/{workspaceId}/workflows")
+public class WorkflowController {
+
+  public static final int MAX_DRAFT_BODY_BYTES = 1024 * 1024;
+  private static final int READ_BUFFER_SIZE = 8192;
+
+  private final WorkflowService workflowService;
+  private final WorkflowGraphJson graphJson;
+  private final StrictWorkflowDraftParser draftParser;
+
+  public WorkflowController(
+      WorkflowService workflowService,
+      WorkflowGraphJson graphJson,
+      StrictWorkflowDraftParser draftParser) {
+    this.workflowService =
+        Objects.requireNonNull(workflowService, "workflowService must not be null");
+    this.graphJson = Objects.requireNonNull(graphJson, "graphJson must not be null");
+    this.draftParser = Objects.requireNonNull(draftParser, "draftParser must not be null");
+  }
+
+  @PostMapping
+  public ResponseEntity<WorkflowResponse> create(
+      @AuthenticationPrincipal Jwt jwt,
+      @PathVariable("workspaceId") String workspaceIdRaw,
+      @RequestBody CreateWorkflowRequest request) {
+    UserId userId = AuthenticatedUser.userIdFrom(jwt);
+    WorkspaceId workspaceId = parseWorkspaceId(workspaceIdRaw);
+    WorkflowWithErrors created = workflowService.create(userId, workspaceId, request.name());
+    WorkflowResponse body = toResponse(created);
+    URI location =
+        URI.create("/api/v1/workspaces/" + workspaceId.value() + "/workflows/" + body.id());
+    return ResponseEntity.created(location).body(body);
+  }
+
+  @GetMapping
+  public WorkflowListResponse list(
+      @AuthenticationPrincipal Jwt jwt, @PathVariable("workspaceId") String workspaceIdRaw) {
+    UserId userId = AuthenticatedUser.userIdFrom(jwt);
+    WorkspaceId workspaceId = parseWorkspaceId(workspaceIdRaw);
+    List<WorkflowSummaryResponse> items =
+        workflowService.list(userId, workspaceId).stream()
+            .map(WorkflowController::toSummaryResponse)
+            .toList();
+    return new WorkflowListResponse(items);
+  }
+
+  @GetMapping("/{workflowId}")
+  public WorkflowResponse get(
+      @AuthenticationPrincipal Jwt jwt,
+      @PathVariable("workspaceId") String workspaceIdRaw,
+      @PathVariable("workflowId") String workflowIdRaw) {
+    UserId userId = AuthenticatedUser.userIdFrom(jwt);
+    WorkspaceId workspaceId = parseWorkspaceId(workspaceIdRaw);
+    WorkflowId workflowId = parseWorkflowId(workflowIdRaw);
+    return toResponse(workflowService.get(userId, workspaceId, workflowId));
+  }
+
+  @PutMapping(value = "/{workflowId}", consumes = MediaType.APPLICATION_JSON_VALUE)
+  public WorkflowResponse saveDraft(
+      @AuthenticationPrincipal Jwt jwt,
+      @PathVariable("workspaceId") String workspaceIdRaw,
+      @PathVariable("workflowId") String workflowIdRaw,
+      HttpServletRequest request)
+      throws IOException {
+    UserId userId = AuthenticatedUser.userIdFrom(jwt);
+    WorkspaceId workspaceId = parseWorkspaceId(workspaceIdRaw);
+    WorkflowId workflowId = parseWorkflowId(workflowIdRaw);
+
+    byte[] body = readBoundedBody(request, MAX_DRAFT_BODY_BYTES);
+    StrictWorkflowDraftParser.ParsedDraftRequest parsed = draftParser.parse(body);
+
+    WorkflowWithErrors saved =
+        workflowService.saveDraft(
+            userId, workspaceId, workflowId, parsed.name(), parsed.graph(), parsed.revision());
+    return toResponse(saved);
+  }
+
+  private static byte[] readBoundedBody(HttpServletRequest request, int maxBytes)
+      throws IOException {
+    long contentLength = request.getContentLengthLong();
+    if (contentLength > maxBytes) {
+      throw new PayloadTooLargeException(maxBytes);
+    }
+
+    ByteArrayOutputStream out =
+        new ByteArrayOutputStream(contentLength > 0 ? (int) contentLength : 4096);
+    byte[] buffer = new byte[READ_BUFFER_SIZE];
+    int total = 0;
+    try (InputStream in = request.getInputStream()) {
+      int read;
+      while ((read = in.read(buffer)) != -1) {
+        total += read;
+        if (total > maxBytes) {
+          throw new PayloadTooLargeException(maxBytes);
+        }
+        out.write(buffer, 0, read);
+      }
+    }
+    return out.toByteArray();
+  }
+
+  private static WorkspaceId parseWorkspaceId(String raw) {
+    try {
+      return new WorkspaceId(UUID.fromString(raw));
+    } catch (IllegalArgumentException ex) {
+      throw new WorkspaceNotFoundException();
+    }
+  }
+
+  private static WorkflowId parseWorkflowId(String raw) {
+    try {
+      return new WorkflowId(UUID.fromString(raw));
+    } catch (IllegalArgumentException ex) {
+      throw new WorkflowNotFoundException();
+    }
+  }
+
+  private WorkflowResponse toResponse(WorkflowWithErrors workflowWithErrors) {
+    Workflow wf = workflowWithErrors.workflow();
+    List<GraphErrorResponse> errors =
+        workflowWithErrors.errors().stream().map(WorkflowController::toErrorResponse).toList();
+    return new WorkflowResponse(
+        wf.id().value(),
+        wf.workspaceId().value(),
+        wf.name(),
+        wf.revision(),
+        graphJson.toJsonNode(wf.graph()),
+        errors,
+        wf.createdAt(),
+        wf.updatedAt());
+  }
+
+  private static WorkflowSummaryResponse toSummaryResponse(WorkflowSummary summary) {
+    return new WorkflowSummaryResponse(summary.id().value(), summary.name(), summary.updatedAt());
+  }
+
+  private static GraphErrorResponse toErrorResponse(GraphError error) {
+    return new GraphErrorResponse(
+        error.code().name(),
+        error.nodeId() == null ? null : error.nodeId().value(),
+        error.message());
+  }
+}

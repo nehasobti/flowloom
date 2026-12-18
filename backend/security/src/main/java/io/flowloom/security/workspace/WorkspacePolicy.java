@@ -11,7 +11,7 @@ public final class WorkspacePolicy {
     Objects.requireNonNull(permission, "permission must not be null");
 
     return switch (permission) {
-      case WORKSPACE_VIEW ->
+      case WORKSPACE_VIEW, WORKFLOW_VIEW ->
           switch (role) {
             case OWNER, ADMIN, EDITOR, VIEWER -> true;
           };
@@ -19,6 +19,11 @@ public final class WorkspacePolicy {
           switch (role) {
             case OWNER, ADMIN -> true;
             case EDITOR, VIEWER -> false;
+          };
+      case WORKFLOW_EDIT ->
+          switch (role) {
+            case OWNER, ADMIN, EDITOR -> true;
+            case VIEWER -> false;
           };
     };
   }
