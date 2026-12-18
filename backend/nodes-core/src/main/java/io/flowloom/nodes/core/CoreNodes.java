@@ -12,8 +12,10 @@ public final class CoreNodes {
   public static Map<NodeType, NodeExecutor> executors() {
     Map<NodeType, NodeExecutor> map = new EnumMap<>(NodeType.class);
     register(map, new ManualTriggerNode());
+    register(map, new WebhookTriggerNode());
     register(map, new SetNode());
     register(map, new IfNode());
+    register(map, new HttpRequestNode());
     return Map.copyOf(map);
   }
 

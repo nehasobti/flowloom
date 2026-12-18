@@ -61,7 +61,7 @@ class JdbcWorkspaceRepositoryTest {
   void setUp() {
     jdbcClient
         .sql(
-            "TRUNCATE TABLE jobs, node_executions, workflow_runs, workflows, invitations, refresh_tokens, members, workspaces, users")
+            "TRUNCATE TABLE outbox_events, webhook_endpoints, jobs, node_executions, workflow_runs, workflows, invitations, refresh_tokens, members, workspaces, users")
         .update();
     alice =
         userRepository.create(

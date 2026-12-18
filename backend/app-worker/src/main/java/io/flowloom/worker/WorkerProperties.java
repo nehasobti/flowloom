@@ -3,6 +3,7 @@ package io.flowloom.worker;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
@@ -13,7 +14,14 @@ public record WorkerProperties(
     Duration pollInterval,
     Duration lease,
     Duration heartbeatInterval,
-    Duration reaperInterval) {
+    Duration reaperInterval,
+    HttpProperties http) {
+
+  public record HttpProperties(List<String> allowedCidrs) {
+    public HttpProperties {
+      allowedCidrs = allowedCidrs == null ? List.of() : List.copyOf(allowedCidrs);
+    }
+  }
 
   public WorkerProperties {
     if (id == null || id.isBlank()) {
@@ -41,6 +49,9 @@ public record WorkerProperties(
               + ") must be strictly greater than 2x flowloom.worker.heartbeat-interval ("
               + heartbeatInterval
               + ")");
+    }
+    if (http == null) {
+      http = new HttpProperties(List.of());
     }
   }
 

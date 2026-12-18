@@ -11,6 +11,7 @@ import java.util.Objects;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -94,6 +95,20 @@ public class SecurityConfiguration {
   }
 
   @Bean
+  @Order(1)
+  SecurityFilterChain webhookSecurityFilterChain(HttpSecurity http) {
+    return http.securityMatcher("/api/v1/hooks/*")
+        .sessionManagement(
+            sessions -> sessions.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+        .csrf(AbstractHttpConfigurer::disable)
+        .formLogin(AbstractHttpConfigurer::disable)
+        .httpBasic(AbstractHttpConfigurer::disable)
+        .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
+        .build();
+  }
+
+  @Bean
+  @Order(2)
   SecurityFilterChain securityFilterChain(
       HttpSecurity http, JwtDecoder jwtDecoder, JsonMapper jsonMapper) {
     AuthenticationEntryPoint entryPoint =
@@ -128,7 +143,8 @@ public class SecurityConfiguration {
                     "/api/v1/auth/signup",
                     "/api/v1/auth/login",
                     "/api/v1/auth/refresh",
-                    "/api/v1/auth/logout")
+                    "/api/v1/auth/logout",
+                    "/api/v1/hooks/*")
                 .permitAll()
                 .requestMatchers(HttpMethod.GET, "/actuator/health")
                 .permitAll()

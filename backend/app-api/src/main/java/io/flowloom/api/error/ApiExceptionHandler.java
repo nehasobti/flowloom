@@ -12,6 +12,9 @@ import io.flowloom.security.run.RunInvalidWorkflowException;
 import io.flowloom.security.run.RunNotFoundException;
 import io.flowloom.security.run.UnsupportedNodeException;
 import io.flowloom.security.session.InvalidRefreshTokenException;
+import io.flowloom.security.webhook.InvalidWebhookNodeException;
+import io.flowloom.security.webhook.WebhookNotFoundException;
+import io.flowloom.security.webhook.WebhookWorkflowInvalidException;
 import io.flowloom.security.workflow.WorkflowForbiddenException;
 import io.flowloom.security.workflow.WorkflowNotFoundException;
 import io.flowloom.security.workflow.WorkflowRevisionConflictException;
@@ -233,6 +236,36 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     problem.setTitle("Unsupported node");
     problem.setProperty("code", "unsupported_node");
     problem.setProperty("nodeIds", ex.nodeIds().stream().map(NodeId::value).toList());
+    return problem;
+  }
+
+  @ExceptionHandler(InvalidWebhookNodeException.class)
+  public ProblemDetail handleInvalidWebhookNode(InvalidWebhookNodeException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatusCode.valueOf(422));
+    problem.setTitle("Invalid webhook node");
+    problem.setProperty("code", "invalid_node");
+    return problem;
+  }
+
+  @ExceptionHandler(WebhookNotFoundException.class)
+  public ProblemDetail handleWebhookNotFound(WebhookNotFoundException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
+    problem.setTitle("Not found");
+    return problem;
+  }
+
+  @ExceptionHandler(WebhookWorkflowInvalidException.class)
+  public ProblemDetail handleWebhookWorkflowInvalid(WebhookWorkflowInvalidException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatusCode.valueOf(422));
+    problem.setTitle("Workflow is invalid");
+    problem.setProperty("code", "workflow_invalid");
+    problem.setProperty(
+        "errors",
+        ex.errors().stream()
+            .map(e ->
+                new GraphErrorResponse(
+                    e.code().name(), e.nodeId() == null ? null : e.nodeId().value(), e.message()))
+            .toList());
     return problem;
   }
 

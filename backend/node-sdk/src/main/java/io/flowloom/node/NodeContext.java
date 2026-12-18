@@ -7,7 +7,17 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
-public record NodeContext(Node node, Map<String, Object> input, UUID runId, int attempt) {
+public record NodeContext(
+    Node node,
+    Map<String, Object> input,
+    UUID runId,
+    int attempt,
+    HttpTransport http,
+    JsonCodec json) {
+
+  public NodeContext(Node node, Map<String, Object> input, UUID runId, int attempt) {
+    this(node, input, runId, attempt, null, null);
+  }
 
   public NodeContext {
     Objects.requireNonNull(node, "node must not be null");

@@ -24,6 +24,7 @@ All backend versions are managed centrally in `backend/gradle/libs.versions.toml
 | Spring Boot Security Starter (`spring-boot-starter-security`, `spring-boot-starter-security-test`) | 4.2.0 (Spring Security 7.2.0, from Spring Boot 4.2.0 BOM) | 2026-12-15 | https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.0/spring-boot-dependencies-4.2.0.pom |
 | Spring Boot OAuth2 Resource Server Starter (`spring-boot-starter-security-oauth2-resource-server`) | 4.2.0 (Spring Security 7.2.0, from Spring Boot 4.2.0 BOM) | 2026-12-15 | https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.0/spring-boot-dependencies-4.2.0.pom |
 | Jackson 3 Databind (`tools.jackson.core:jackson-databind`) | from Spring Boot 4.2.0 BOM | 2026-12-18 | https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.0/spring-boot-dependencies-4.2.0.pom |
+| Apache HttpClient 5 (`org.apache.httpcomponents.client5:httpclient5`) | 5.6.5 (from Spring Boot 4.2.0 BOM) | 2026-12-18 | https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.0/spring-boot-dependencies-4.2.0.pom |
 
 The Gradle distribution checksum is pinned in `backend/gradle/wrapper/gradle-wrapper.properties` (`distributionSha256Sum`) and must be updated together with the Gradle version.
 
@@ -34,6 +35,8 @@ Workflow graph property tests in `engine-core` use seeded JUnit 6 tests rather t
 Workflow draft storage, optimistic revisions, and JSONB serialization are documented in [ADR 0014](docs/adr/0014-workflow-drafts.md).
 
 Workflow run execution, PostgreSQL `SKIP LOCKED` job queue, leases, and fencing are documented in [ADR 0015](docs/adr/0015-run-execution.md).
+
+Outbound HTTP transport, SSRF protection, webhook triggers, and the transactional outbox are documented in [ADR 0016](docs/adr/0016-http-webhooks-outbox.md).
 
 ## Web
 

@@ -17,3 +17,5 @@ flowloom:
     lease: 30s
     heartbeat-interval: 10s
     reaper-interval: 10s
+    http:
+      allowed-cidrs: []

@@ -2,9 +2,6 @@ package io.flowloom.security.run;
 
 import io.flowloom.engine.graph.GraphError;
 import io.flowloom.engine.graph.GraphValidator;
-import io.flowloom.engine.graph.Node;
-import io.flowloom.engine.graph.NodeId;
-import io.flowloom.engine.graph.NodeType;
 import io.flowloom.engine.graph.WorkflowGraph;
 import io.flowloom.engine.run.RunPlanner;
 import io.flowloom.security.identity.UserId;
@@ -66,15 +63,6 @@ public final class RunService {
 
     if (RunPlanner.startNodes(graph).isEmpty()) {
       throw new NoManualTriggerException();
-    }
-
-    List<NodeId> unsupported =
-        graph.nodes().stream()
-            .filter(node -> node.type() == NodeType.HTTP_REQUEST)
-            .map(Node::id)
-            .toList();
-    if (!unsupported.isEmpty()) {
-      throw new UnsupportedNodeException(unsupported);
     }
 
     return runRepository.startManualRun(workspaceId, workflowId, graph, payload, userId);

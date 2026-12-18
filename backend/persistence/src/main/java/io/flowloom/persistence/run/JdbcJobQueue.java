@@ -198,6 +198,7 @@ public final class JdbcJobQueue {
   private final TransactionTemplate transactionTemplate;
   private final WorkflowGraphJson graphJson;
   private final JsonMapCodec mapCodec;
+  private final OutboxWriter outboxWriter;
 
   public JdbcJobQueue(
       JdbcClient jdbcClient,
@@ -210,6 +211,7 @@ public final class JdbcJobQueue {
             Objects.requireNonNull(transactionManager, "transactionManager must not be null"));
     this.graphJson = Objects.requireNonNull(graphJson, "graphJson must not be null");
     this.mapCodec = Objects.requireNonNull(mapCodec, "mapCodec must not be null");
+    this.outboxWriter = new OutboxWriter(this.jdbcClient, this.mapCodec);
   }
 
   public Optional<ClaimedJob> claim(String workerId, Duration lease) {
@@ -237,12 +239,23 @@ public final class JdbcJobQueue {
               .query(String.class)
               .single();
 
-      jdbcClient.sql(MARK_RUN_RUNNING_SQL).param("runId", row.runId()).update();
+      int runStarted = jdbcClient.sql(MARK_RUN_RUNNING_SQL).param("runId", row.runId()).update();
+      if (runStarted == 1) {
+        outboxWriter.writeRunEvent(row.runId(), "run.started", "running", null);
+      }
       jdbcClient
           .sql(MARK_NODE_RUNNING_SQL)
           .param("attempt", row.attempts())
           .param("nodeExecutionId", row.nodeExecutionId())
           .update();
+      outboxWriter.writeNodeEvent(
+          row.runId(),
+          row.nodeExecutionId(),
+          nodeIdRaw,
+          "node.started",
+          "running",
+          row.attempts(),
+          null);
 
       return Optional.of(
           new ClaimedJob(
@@ -328,6 +341,14 @@ public final class JdbcJobQueue {
           .param("outputPort", outputPort)
           .param("nodeExecutionId", job.nodeExecutionId())
           .update();
+      outboxWriter.writeNodeEvent(
+          job.runId(),
+          job.nodeExecutionId(),
+          job.nodeId().value(),
+          "node.succeeded",
+          "succeeded",
+          job.attempt(),
+          null);
 
       if (!"failed".equals(run.status())) {
         List<NodeId> nextNodes = RunPlanner.nextNodes(run.graph(), job.nodeId(), outputPort);
@@ -355,7 +376,10 @@ public final class JdbcJobQueue {
                 .query(Long.class)
                 .single();
         if (remaining == 0L) {
-          jdbcClient.sql(MARK_RUN_SUCCEEDED_SQL).param("runId", job.runId()).update();
+          int marked = jdbcClient.sql(MARK_RUN_SUCCEEDED_SQL).param("runId", job.runId()).update();
+          if (marked == 1) {
+            outboxWriter.writeRunEvent(job.runId(), "run.succeeded", "succeeded", null);
+          }
         }
       }
 
@@ -421,7 +445,13 @@ public final class JdbcJobQueue {
         return CompletionOutcome.LOST_LEASE;
       }
 
-      failRunAndCancelRemaining(job.nodeExecutionId(), job.runId(), errorCode, errorMessage);
+      failRunAndCancelRemaining(
+          job.nodeExecutionId(),
+          job.nodeId().value(),
+          job.attempt(),
+          job.runId(),
+          errorCode,
+          errorMessage);
       return CompletionOutcome.FAILED;
     });
   }
@@ -456,9 +486,16 @@ public final class JdbcJobQueue {
 
             for (ExhaustedJobRow job : exhaustedJobs) {
               jdbcClient.sql(COMPLETE_JOB_BY_ID_SQL).param("jobId", job.jobId()).update();
+              String nodeIdRaw =
+                  jdbcClient
+                      .sql(FIND_NODE_ID_SQL)
+                      .param("nodeExecutionId", job.nodeExecutionId())
+                      .query(String.class)
+                      .single();
               String message =
                   "Worker stopped responding " + job.attempts() + " times while running this node";
-              failRunAndCancelRemaining(job.nodeExecutionId(), runId, "worker_lost", message);
+              failRunAndCancelRemaining(
+                  job.nodeExecutionId(), nodeIdRaw, job.attempts(), runId, "worker_lost", message);
             }
             return exhaustedJobs.size();
           });
@@ -471,20 +508,31 @@ public final class JdbcJobQueue {
   }
 
   private void failRunAndCancelRemaining(
-      UUID nodeExecutionId, UUID runId, String errorCode, String errorMessage) {
+      UUID nodeExecutionId,
+      String nodeId,
+      int attempt,
+      UUID runId,
+      String errorCode,
+      String errorMessage) {
     jdbcClient
         .sql(MARK_NODE_FAILED_SQL)
         .param("errorCode", errorCode)
         .param("errorMessage", errorMessage)
         .param("nodeExecutionId", nodeExecutionId)
         .update();
+    outboxWriter.writeNodeEvent(
+        runId, nodeExecutionId, nodeId, "node.failed", "failed", attempt, errorCode);
 
-    jdbcClient
-        .sql(MARK_RUN_FAILED_SQL)
-        .param("errorCode", errorCode)
-        .param("errorMessage", errorMessage)
-        .param("runId", runId)
-        .update();
+    int runMarkedFailed =
+        jdbcClient
+            .sql(MARK_RUN_FAILED_SQL)
+            .param("errorCode", errorCode)
+            .param("errorMessage", errorMessage)
+            .param("runId", runId)
+            .update();
+    if (runMarkedFailed == 1) {
+      outboxWriter.writeRunEvent(runId, "run.failed", "failed", errorCode);
+    }
 
     jdbcClient.sql(CANCEL_OTHER_QUEUED_JOBS_SQL).param("runId", runId).update();
   }
