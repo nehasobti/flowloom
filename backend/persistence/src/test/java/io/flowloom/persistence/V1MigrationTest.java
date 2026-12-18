@@ -41,15 +41,16 @@ class V1MigrationTest {
             .load();
 
     MigrateResult firstRun = flyway.migrate();
-    assertEquals(3, firstRun.migrationsExecuted);
-    assertEquals("3", firstRun.targetSchemaVersion);
+    assertEquals(4, firstRun.migrationsExecuted);
+    assertEquals("4", firstRun.targetSchemaVersion);
   }
 
   @BeforeEach
   void cleanTables() throws SQLException {
     try (Connection conn = openConnection();
         Statement stmt = conn.createStatement()) {
-      stmt.execute("TRUNCATE TABLE invitations, refresh_tokens, members, workspaces, users");
+      stmt.execute(
+          "TRUNCATE TABLE workflows, invitations, refresh_tokens, members, workspaces, users");
     }
   }
 
@@ -57,7 +58,7 @@ class V1MigrationTest {
   void migratingAgainAppliesNothing() {
     MigrateResult secondRun = flyway.migrate();
     assertEquals(0, secondRun.migrationsExecuted);
-    assertEquals("3", flyway.info().current().getVersion().getVersion());
+    assertEquals("4", flyway.info().current().getVersion().getVersion());
   }
 
   @Test

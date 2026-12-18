@@ -1,0 +1,126 @@
+package io.flowloom.security.workflow;
+
+import io.flowloom.engine.graph.GraphValidator;
+import io.flowloom.engine.graph.WorkflowGraph;
+import io.flowloom.security.identity.FieldViolation;
+import io.flowloom.security.identity.UserId;
+import io.flowloom.security.workspace.Membership;
+import io.flowloom.security.workspace.Permission;
+import io.flowloom.security.workspace.WorkspaceId;
+import io.flowloom.security.workspace.WorkspaceNotFoundException;
+import io.flowloom.security.workspace.WorkspacePolicy;
+import io.flowloom.security.workspace.WorkspaceRepository;
+import java.util.List;
+import java.util.Objects;
+
+public final class WorkflowService {
+
+  public static final int MAX_NAME_CODE_POINTS = 100;
+
+  private final WorkspaceRepository workspaceRepository;
+  private final WorkflowRepository workflowRepository;
+  private final GraphValidator graphValidator;
+
+  public WorkflowService(
+      WorkspaceRepository workspaceRepository,
+      WorkflowRepository workflowRepository,
+      GraphValidator graphValidator) {
+    this.workspaceRepository =
+        Objects.requireNonNull(workspaceRepository, "workspaceRepository must not be null");
+    this.workflowRepository =
+        Objects.requireNonNull(workflowRepository, "workflowRepository must not be null");
+    this.graphValidator = Objects.requireNonNull(graphValidator, "graphValidator must not be null");
+  }
+
+  public WorkflowWithErrors create(UserId userId, WorkspaceId workspaceId, String rawName) {
+    Objects.requireNonNull(userId, "userId must not be null");
+    Objects.requireNonNull(workspaceId, "workspaceId must not be null");
+
+    requirePermission(userId, workspaceId, Permission.WORKFLOW_EDIT);
+    String name = validateName(rawName);
+    WorkflowGraph emptyGraph = new WorkflowGraph(List.of(), List.of());
+    Workflow created =
+        workflowRepository.create(new NewWorkflow(workspaceId, name, emptyGraph, userId));
+    return new WorkflowWithErrors(created, graphValidator.validate(created.graph()));
+  }
+
+  public List<WorkflowSummary> list(UserId userId, WorkspaceId workspaceId) {
+    Objects.requireNonNull(userId, "userId must not be null");
+    Objects.requireNonNull(workspaceId, "workspaceId must not be null");
+
+    requirePermission(userId, workspaceId, Permission.WORKFLOW_VIEW);
+    return workflowRepository.listByWorkspace(workspaceId);
+  }
+
+  public WorkflowWithErrors get(UserId userId, WorkspaceId workspaceId, WorkflowId workflowId) {
+    Objects.requireNonNull(userId, "userId must not be null");
+    Objects.requireNonNull(workspaceId, "workspaceId must not be null");
+    Objects.requireNonNull(workflowId, "workflowId must not be null");
+
+    requirePermission(userId, workspaceId, Permission.WORKFLOW_VIEW);
+    Workflow workflow =
+        workflowRepository
+            .find(workspaceId, workflowId)
+            .orElseThrow(WorkflowNotFoundException::new);
+    return new WorkflowWithErrors(workflow, graphValidator.validate(workflow.graph()));
+  }
+
+  public WorkflowWithErrors saveDraft(
+      UserId userId,
+      WorkspaceId workspaceId,
+      WorkflowId workflowId,
+      String rawName,
+      WorkflowGraph graph,
+      long expectedRevision) {
+    Objects.requireNonNull(userId, "userId must not be null");
+    Objects.requireNonNull(workspaceId, "workspaceId must not be null");
+    Objects.requireNonNull(workflowId, "workflowId must not be null");
+    Objects.requireNonNull(graph, "graph must not be null");
+
+    requirePermission(userId, workspaceId, Permission.WORKFLOW_EDIT);
+    String name = validateName(rawName);
+
+    SaveWorkflowResult result =
+        workflowRepository.saveDraft(workspaceId, workflowId, name, graph, expectedRevision);
+    return switch (result) {
+      case SaveWorkflowResult.Saved(Workflow saved) ->
+          new WorkflowWithErrors(saved, graphValidator.validate(saved.graph()));
+      case SaveWorkflowResult.NotFound() -> throw new WorkflowNotFoundException();
+      case SaveWorkflowResult.StaleRevision(long currentRevision) ->
+          throw new WorkflowRevisionConflictException(currentRevision);
+    };
+  }
+
+  private void requirePermission(UserId userId, WorkspaceId workspaceId, Permission permission) {
+    Membership membership =
+        workspaceRepository
+            .findMembership(workspaceId, userId)
+            .orElseThrow(WorkspaceNotFoundException::new);
+    if (!WorkspacePolicy.allows(membership.role(), permission)) {
+      throw new WorkflowForbiddenException();
+    }
+  }
+
+  private static String validateName(String rawName) {
+    if (rawName == null) {
+      throw invalidName();
+    }
+    String trimmed = rawName.trim();
+    int codePoints = trimmed.codePointCount(0, trimmed.length());
+    if (codePoints < 1 || codePoints > MAX_NAME_CODE_POINTS || containsIsoControl(trimmed)) {
+      throw invalidName();
+    }
+    return trimmed;
+  }
+
+  private static boolean containsIsoControl(String value) {
+    return value.codePoints().anyMatch(Character::isISOControl);
+  }
+
+  private static WorkflowValidationException invalidName() {
+    return new WorkflowValidationException(
+        List.of(
+            new FieldViolation(
+                "name", "invalid_name", "Workflow name must be between 1 and 100 characters")));
+  }
+}

@@ -23,12 +23,15 @@ All backend versions are managed centrally in `backend/gradle/libs.versions.toml
 | Spring JDBC (`org.springframework:spring-jdbc`) | 7.1.0 (from Spring Boot 4.2.0 BOM) | 2026-12-13 | https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.0/spring-boot-dependencies-4.2.0.pom |
 | Spring Boot Security Starter (`spring-boot-starter-security`, `spring-boot-starter-security-test`) | 4.2.0 (Spring Security 7.2.0, from Spring Boot 4.2.0 BOM) | 2026-12-15 | https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.0/spring-boot-dependencies-4.2.0.pom |
 | Spring Boot OAuth2 Resource Server Starter (`spring-boot-starter-security-oauth2-resource-server`) | 4.2.0 (Spring Security 7.2.0, from Spring Boot 4.2.0 BOM) | 2026-12-15 | https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.0/spring-boot-dependencies-4.2.0.pom |
+| Jackson 3 Databind (`tools.jackson.core:jackson-databind`) | from Spring Boot 4.2.0 BOM | 2026-12-18 | https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-dependencies/4.2.0/spring-boot-dependencies-4.2.0.pom |
 
 The Gradle distribution checksum is pinned in `backend/gradle/wrapper/gradle-wrapper.properties` (`distributionSha256Sum`) and must be updated together with the Gradle version.
 
 The PostgreSQL image tag (`postgres:18.7`) appears in `deploy/compose.yaml` and in `backend/persistence/src/testFixtures/java/io/flowloom/persistence/PostgresTestImages.java` and must be updated together.
 
 Workflow graph property tests in `engine-core` use seeded JUnit 6 tests rather than jqwik; see [ADR 0013](docs/adr/0013-workflow-graph-model.md).
+
+Workflow draft storage, optimistic revisions, and JSONB serialization are documented in [ADR 0014](docs/adr/0014-workflow-drafts.md).
 
 ## Web
 

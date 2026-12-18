@@ -1,9 +1,15 @@
 package io.flowloom.api.error;
 
+import io.flowloom.api.workflow.InvalidGraphPayloadException;
+import io.flowloom.api.workflow.PayloadTooLargeException;
 import io.flowloom.security.identity.EmailAlreadyRegisteredException;
 import io.flowloom.security.identity.InvalidCredentialsException;
 import io.flowloom.security.identity.SignUpValidationException;
 import io.flowloom.security.session.InvalidRefreshTokenException;
+import io.flowloom.security.workflow.WorkflowForbiddenException;
+import io.flowloom.security.workflow.WorkflowNotFoundException;
+import io.flowloom.security.workflow.WorkflowRevisionConflictException;
+import io.flowloom.security.workflow.WorkflowValidationException;
 import io.flowloom.security.workspace.AlreadyMemberException;
 import io.flowloom.security.workspace.InvalidInvitationException;
 import io.flowloom.security.workspace.InvitationEmailMismatchException;
@@ -130,6 +136,57 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
   public ProblemDetail handleInvalidRefreshToken(InvalidRefreshTokenException ex) {
     ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
     problem.setTitle("Invalid refresh token");
+    return problem;
+  }
+
+  @ExceptionHandler(WorkflowForbiddenException.class)
+  public ProblemDetail handleWorkflowForbidden(WorkflowForbiddenException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.FORBIDDEN);
+    problem.setTitle("Forbidden");
+    problem.setProperty("code", "forbidden");
+    return problem;
+  }
+
+  @ExceptionHandler(WorkflowNotFoundException.class)
+  public ProblemDetail handleWorkflowNotFound(WorkflowNotFoundException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
+    problem.setTitle("Workflow not found");
+    problem.setProperty("code", "not_found");
+    return problem;
+  }
+
+  @ExceptionHandler(WorkflowRevisionConflictException.class)
+  public ProblemDetail handleWorkflowRevisionConflict(WorkflowRevisionConflictException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.CONFLICT);
+    problem.setTitle("Revision conflict");
+    problem.setProperty("code", "revision_conflict");
+    problem.setProperty("currentRevision", ex.currentRevision());
+    return problem;
+  }
+
+  @ExceptionHandler(WorkflowValidationException.class)
+  public ProblemDetail handleWorkflowValidation(WorkflowValidationException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
+    problem.setTitle("Validation failed");
+    problem.setDetail("One or more fields are invalid");
+    problem.setProperty("errors", ex.violations());
+    return problem;
+  }
+
+  @ExceptionHandler(InvalidGraphPayloadException.class)
+  public ProblemDetail handleInvalidGraphPayload(InvalidGraphPayloadException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
+    problem.setTitle("Invalid graph");
+    problem.setProperty("code", "invalid_graph");
+    problem.setProperty("errors", ex.errors());
+    return problem;
+  }
+
+  @ExceptionHandler(PayloadTooLargeException.class)
+  public ProblemDetail handlePayloadTooLarge(PayloadTooLargeException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatusCode.valueOf(413));
+    problem.setTitle("Payload too large");
+    problem.setProperty("code", "payload_too_large");
     return problem;
   }
 
