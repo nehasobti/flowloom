@@ -1,5 +1,6 @@
 package io.flowloom.security.run;
 
+import io.flowloom.engine.graph.NodeId;
 import io.flowloom.engine.graph.WorkflowGraph;
 import io.flowloom.security.identity.UserId;
 import io.flowloom.security.workflow.WorkflowId;
@@ -14,6 +15,14 @@ public interface RunRepository {
       WorkspaceId workspaceId,
       WorkflowId workflowId,
       WorkflowGraph graph,
+      Map<String, Object> triggerPayload,
+      UserId createdBy);
+
+  StartedRun startWebhookRun(
+      WorkspaceId workspaceId,
+      WorkflowId workflowId,
+      WorkflowGraph graph,
+      NodeId triggerNodeId,
       Map<String, Object> triggerPayload,
       UserId createdBy);
 

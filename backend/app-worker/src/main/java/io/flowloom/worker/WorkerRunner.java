@@ -1,6 +1,8 @@
 package io.flowloom.worker;
 
 import io.flowloom.engine.graph.NodeType;
+import io.flowloom.node.HttpTransport;
+import io.flowloom.node.JsonCodec;
 import io.flowloom.node.NodeContext;
 import io.flowloom.node.NodeExecutor;
 import io.flowloom.node.NodeResult;
@@ -30,16 +32,25 @@ public final class WorkerRunner implements SmartLifecycle {
   private final JdbcJobQueue jobQueue;
   private final Map<NodeType, NodeExecutor> executors;
   private final WorkerProperties properties;
+  private final HttpTransport httpTransport;
+  private final JsonCodec jsonCodec;
 
   private final AtomicBoolean running = new AtomicBoolean(false);
+  private final AtomicBoolean killed = new AtomicBoolean(false);
   private ExecutorService workerPool;
   private ScheduledExecutorService heartbeatScheduler;
 
   public WorkerRunner(
-      JdbcJobQueue jobQueue, Map<NodeType, NodeExecutor> executors, WorkerProperties properties) {
+      JdbcJobQueue jobQueue,
+      Map<NodeType, NodeExecutor> executors,
+      WorkerProperties properties,
+      HttpTransport httpTransport,
+      JsonCodec jsonCodec) {
     this.jobQueue = Objects.requireNonNull(jobQueue, "jobQueue must not be null");
     this.executors = Map.copyOf(Objects.requireNonNull(executors, "executors must not be null"));
     this.properties = Objects.requireNonNull(properties, "properties must not be null");
+    this.httpTransport = Objects.requireNonNull(httpTransport, "httpTransport must not be null");
+    this.jsonCodec = Objects.requireNonNull(jsonCodec, "jsonCodec must not be null");
   }
 
   @Override
@@ -111,6 +122,17 @@ public final class WorkerRunner implements SmartLifecycle {
     }
   }
 
+  void killNow() {
+    killed.set(true);
+    running.set(false);
+    if (heartbeatScheduler != null) {
+      heartbeatScheduler.shutdownNow();
+    }
+    if (workerPool != null) {
+      workerPool.shutdownNow();
+    }
+  }
+
   @Override
   public boolean isRunning() {
     return running.get();
@@ -175,8 +197,17 @@ public final class WorkerRunner implements SmartLifecycle {
       try {
         result =
             executor.execute(
-                new NodeContext(loaded.node(), loaded.input(), job.runId(), job.attempt()));
+                new NodeContext(
+                    loaded.node(),
+                    loaded.input(),
+                    job.runId(),
+                    job.attempt(),
+                    httpTransport,
+                    jsonCodec));
       } catch (RuntimeException ex) {
+        if (killed.get()) {
+          return;
+        }
         log.error(
             "Node execution threw exception jobId={} runId={} nodeId={} attempt={}",
             job.jobId(),
@@ -188,6 +219,10 @@ public final class WorkerRunner implements SmartLifecycle {
             jobQueue.completeFailure(
                 job, "internal_error", "Unexpected error during node execution", true);
         logOutcome(job, outcome);
+        return;
+      }
+
+      if (killed.get()) {
         return;
       }
 

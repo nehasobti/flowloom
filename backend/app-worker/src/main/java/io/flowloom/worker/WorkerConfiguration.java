@@ -1,11 +1,15 @@
 package io.flowloom.worker;
 
 import io.flowloom.engine.graph.NodeType;
+import io.flowloom.node.HttpTransport;
+import io.flowloom.node.JsonCodec;
 import io.flowloom.node.NodeExecutor;
 import io.flowloom.nodes.core.CoreNodes;
 import io.flowloom.persistence.run.JdbcJobQueue;
 import io.flowloom.persistence.run.JsonMapCodec;
 import io.flowloom.persistence.workflow.WorkflowGraphJson;
+import io.flowloom.worker.http.ApacheHttpTransport;
+import io.flowloom.worker.http.JacksonJsonCodec;
 import java.util.Map;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -49,10 +53,22 @@ public class WorkerConfiguration {
   }
 
   @Bean
+  ApacheHttpTransport httpTransport(WorkerProperties properties) {
+    return new ApacheHttpTransport(properties.http().allowedCidrs());
+  }
+
+  @Bean
+  JsonCodec jsonCodec(ObjectMapper objectMapper) {
+    return new JacksonJsonCodec(objectMapper);
+  }
+
+  @Bean
   WorkerRunner workerRunner(
       JdbcJobQueue jobQueue,
       Map<NodeType, NodeExecutor> nodeExecutors,
-      WorkerProperties properties) {
-    return new WorkerRunner(jobQueue, nodeExecutors, properties);
+      WorkerProperties properties,
+      HttpTransport httpTransport,
+      JsonCodec jsonCodec) {
+    return new WorkerRunner(jobQueue, nodeExecutors, properties, httpTransport, jsonCodec);
   }
 }

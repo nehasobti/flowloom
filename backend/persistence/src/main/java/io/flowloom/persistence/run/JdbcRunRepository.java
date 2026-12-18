@@ -36,7 +36,7 @@ public final class JdbcRunRepository implements RunRepository {
   private static final String INSERT_RUN_SQL =
       """
       INSERT INTO workflow_runs (workspace_id, workflow_id, status, graph, trigger_type, trigger_payload, created_by)
-      VALUES (:workspaceId, :workflowId, 'queued', CAST(:graph AS jsonb), 'manual', CAST(:payload AS jsonb), :createdBy)
+      VALUES (:workspaceId, :workflowId, 'queued', CAST(:graph AS jsonb), :triggerType, CAST(:payload AS jsonb), :createdBy)
       RETURNING id
       """;
 
@@ -82,6 +82,7 @@ public final class JdbcRunRepository implements RunRepository {
   private final TransactionTemplate transactionTemplate;
   private final WorkflowGraphJson graphJson;
   private final JsonMapCodec mapCodec;
+  private final OutboxWriter outboxWriter;
 
   public JdbcRunRepository(
       JdbcClient jdbcClient,
@@ -94,6 +95,7 @@ public final class JdbcRunRepository implements RunRepository {
             Objects.requireNonNull(transactionManager, "transactionManager must not be null"));
     this.graphJson = Objects.requireNonNull(graphJson, "graphJson must not be null");
     this.mapCodec = Objects.requireNonNull(mapCodec, "mapCodec must not be null");
+    this.outboxWriter = new OutboxWriter(this.jdbcClient, this.mapCodec);
   }
 
   @Override
@@ -101,6 +103,43 @@ public final class JdbcRunRepository implements RunRepository {
       WorkspaceId workspaceId,
       WorkflowId workflowId,
       WorkflowGraph graph,
+      Map<String, Object> triggerPayload,
+      UserId createdBy) {
+    return startRun(
+        workspaceId,
+        workflowId,
+        graph,
+        "manual",
+        RunPlanner.startNodes(graph),
+        triggerPayload,
+        createdBy);
+  }
+
+  @Override
+  public StartedRun startWebhookRun(
+      WorkspaceId workspaceId,
+      WorkflowId workflowId,
+      WorkflowGraph graph,
+      NodeId triggerNodeId,
+      Map<String, Object> triggerPayload,
+      UserId createdBy) {
+    Objects.requireNonNull(triggerNodeId, "triggerNodeId must not be null");
+    return startRun(
+        workspaceId,
+        workflowId,
+        graph,
+        "webhook",
+        List.of(triggerNodeId),
+        triggerPayload,
+        createdBy);
+  }
+
+  private StartedRun startRun(
+      WorkspaceId workspaceId,
+      WorkflowId workflowId,
+      WorkflowGraph graph,
+      String triggerType,
+      List<NodeId> startNodes,
       Map<String, Object> triggerPayload,
       UserId createdBy) {
     Objects.requireNonNull(workspaceId, "workspaceId must not be null");
@@ -111,7 +150,6 @@ public final class JdbcRunRepository implements RunRepository {
 
     String graphString = graphJson.toJson(graph);
     String payloadString = mapCodec.toJson(triggerPayload);
-    List<NodeId> startNodes = RunPlanner.startNodes(graph);
 
     UUID runId =
         transactionTemplate.execute(status -> {
@@ -121,6 +159,7 @@ public final class JdbcRunRepository implements RunRepository {
                   .param("workspaceId", workspaceId.value())
                   .param("workflowId", workflowId.value())
                   .param("graph", graphString)
+                  .param("triggerType", triggerType)
                   .param("payload", payloadString)
                   .param("createdBy", createdBy.value())
                   .query(UUID.class)
@@ -142,6 +181,8 @@ public final class JdbcRunRepository implements RunRepository {
                 .param("nodeExecutionId", nodeExecId)
                 .update();
           }
+
+          outboxWriter.writeRunEvent(createdRunId, "run.queued", "queued", null);
           return createdRunId;
         });
 

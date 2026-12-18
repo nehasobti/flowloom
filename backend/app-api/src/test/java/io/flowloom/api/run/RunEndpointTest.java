@@ -53,7 +53,7 @@ class RunEndpointTest {
   @BeforeEach
   void setUp() {
     jdbcTemplate.execute(
-        "TRUNCATE TABLE jobs, node_executions, workflow_runs, workflows, invitations, refresh_tokens, members, workspaces, users");
+        "TRUNCATE TABLE outbox_events, webhook_endpoints, jobs, node_executions, workflow_runs, workflows, invitations, refresh_tokens, members, workspaces, users");
     client = RestTestClient.bindToServer().baseUrl("http://localhost:" + port).build();
   }
 
@@ -173,7 +173,7 @@ class RunEndpointTest {
   }
 
   @Test
-  void startRunReturns422ForInvalidWorkflowNoManualTriggerAndUnsupportedNode() {
+  void startRunReturns422ForInvalidWorkflowAndNoManualTriggerAndAllowsHttpRequest() {
     String ownerToken = signUpAndLogin("owner@example.com", "Owner").accessToken();
     UUID wsId = createWorkspace(ownerToken, "Acme", "acme");
 
@@ -225,7 +225,7 @@ class RunEndpointTest {
         .jsonPath("$.code")
         .isEqualTo("no_manual_trigger");
 
-    // 3. Contains httpRequest -> unsupported_node
+    // 3. Contains httpRequest -> supported in Phase 2 Step 4 (202 Accepted)
     UUID httpWf = createWorkflow(ownerToken, wsId, "Http Flow");
     saveDraft(
         ownerToken,
@@ -237,7 +237,7 @@ class RunEndpointTest {
         {
           "nodes": [
             {"id":"m1","type":"manualTrigger","name":"Start","parameters":{},"position":{"x":0,"y":0}},
-            {"id":"h1","type":"httpRequest","name":"Call","parameters":{},"position":{"x":100,"y":0}}
+            {"id":"h1","type":"httpRequest","name":"Call","parameters":{"url":"https://example.com"},"position":{"x":100,"y":0}}
           ],
           "edges": [
             {"source":"m1","sourceOutput":"main","target":"h1"}
@@ -252,12 +252,10 @@ class RunEndpointTest {
         .body("{}")
         .exchange()
         .expectStatus()
-        .isEqualTo(422)
+        .isAccepted()
         .expectBody()
-        .jsonPath("$.code")
-        .isEqualTo("unsupported_node")
-        .jsonPath("$.nodeIds[0]")
-        .isEqualTo("h1");
+        .jsonPath("$.status")
+        .isEqualTo("queued");
   }
 
   @Test

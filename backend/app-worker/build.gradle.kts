@@ -12,6 +12,7 @@ dependencies {
   implementation(libs.spring.boot.starter.jdbc)
   implementation(libs.spring.boot.starter.flyway)
   implementation(libs.jackson.databind)
+  implementation(libs.httpclient5)
 
   testImplementation(testFixtures(project(":persistence")))
   testImplementation(libs.testcontainers.postgresql)

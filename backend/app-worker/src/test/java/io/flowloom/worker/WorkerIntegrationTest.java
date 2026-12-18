@@ -64,7 +64,8 @@ class WorkerIntegrationTest {
                 Duration.ofMillis(100),
                 Duration.ofSeconds(20),
                 Duration.ofSeconds(10),
-                Duration.ofSeconds(10)));
+                Duration.ofSeconds(10),
+                new WorkerProperties.HttpProperties(List.of())));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -74,7 +75,8 @@ class WorkerIntegrationTest {
                 Duration.ofMillis(100),
                 Duration.ofSeconds(30),
                 Duration.ofSeconds(10),
-                Duration.ZERO));
+                Duration.ZERO,
+                new WorkerProperties.HttpProperties(List.of())));
   }
 
   @Test
@@ -92,7 +94,7 @@ class WorkerIntegrationTest {
     JdbcClient jdbcClient = JdbcClient.create(ds);
     jdbcClient
         .sql(
-            "TRUNCATE TABLE jobs, node_executions, workflow_runs, workflows, invitations, refresh_tokens, members, workspaces, users")
+            "TRUNCATE TABLE outbox_events, webhook_endpoints, jobs, node_executions, workflow_runs, workflows, invitations, refresh_tokens, members, workspaces, users")
         .update();
     DataSourceTransactionManager txManager = new DataSourceTransactionManager(ds);
     WorkflowGraphJson graphJson = new WorkflowGraphJson();
@@ -216,7 +218,7 @@ class WorkerIntegrationTest {
     JdbcClient jdbcClient = JdbcClient.create(ds);
     jdbcClient
         .sql(
-            "TRUNCATE TABLE jobs, node_executions, workflow_runs, workflows, invitations, refresh_tokens, members, workspaces, users")
+            "TRUNCATE TABLE outbox_events, webhook_endpoints, jobs, node_executions, workflow_runs, workflows, invitations, refresh_tokens, members, workspaces, users")
         .update();
     DataSourceTransactionManager txManager = new DataSourceTransactionManager(ds);
     WorkflowGraphJson graphJson = new WorkflowGraphJson();

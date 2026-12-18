@@ -94,7 +94,7 @@ class JdbcJobQueueTest {
   void reset() {
     jdbcClient
         .sql(
-            "TRUNCATE TABLE jobs, node_executions, workflow_runs, workflows, invitations, refresh_tokens, members, workspaces, users")
+            "TRUNCATE TABLE outbox_events, webhook_endpoints, jobs, node_executions, workflow_runs, workflows, invitations, refresh_tokens, members, workspaces, users")
         .update();
     alice =
         userRepository.create(
@@ -477,5 +477,79 @@ class JdbcJobQueueTest {
         runRepository.findRun(ws.workspace().id(), wf.id(), activeRun.id()).orElseThrow();
     assertEquals(RunStatus.FAILED, detail.status());
     assertEquals("worker_lost", detail.errorCode());
+  }
+
+  @Test
+  void outboxEventsRecordedForSuccessAndFailureWithoutPayloadData() {
+    WorkflowGraph single =
+        new WorkflowGraph(
+            List.of(
+                new Node(
+                    new NodeId("m1"),
+                    NodeType.MANUAL_TRIGGER,
+                    "Start",
+                    Map.of(),
+                    new Position(0, 0))),
+            List.of());
+    Workflow wf = createWorkflow(single);
+
+    // 1. Success path
+    StartedRun okRun =
+        runRepository.startManualRun(
+            ws.workspace().id(),
+            wf.id(),
+            single,
+            Map.of("secretInput", "top-secret-in"),
+            alice.id());
+    ClaimedJob okJob = jobQueue.claim("worker-outbox", Duration.ofSeconds(30)).orElseThrow();
+    jobQueue.completeSuccess(okJob, "main", Map.of("secretOutput", "top-secret-out"));
+
+    List<String> okTypes =
+        jdbcClient
+            .sql("SELECT event_type FROM outbox_events WHERE aggregate_id = :id ORDER BY id")
+            .param("id", okRun.id().value())
+            .query(String.class)
+            .list();
+    assertEquals(
+        List.of("run.queued", "run.started", "node.started", "node.succeeded", "run.succeeded"),
+        okTypes);
+
+    List<String> okPayloads =
+        jdbcClient
+            .sql("SELECT payload::text FROM outbox_events WHERE aggregate_id = :id ORDER BY id")
+            .param("id", okRun.id().value())
+            .query(String.class)
+            .list();
+    for (String payload : okPayloads) {
+      assertTrue(!payload.contains("top-secret-in"), "Outbox leaked input: " + payload);
+      assertTrue(!payload.contains("top-secret-out"), "Outbox leaked output: " + payload);
+    }
+
+    // 2. Failure path (non-retryable)
+    StartedRun failRun =
+        runRepository.startManualRun(
+            ws.workspace().id(), wf.id(), single, Map.of("secretInput", "fail-secret"), alice.id());
+    ClaimedJob failJob = jobQueue.claim("worker-outbox", Duration.ofSeconds(30)).orElseThrow();
+    jobQueue.completeFailure(failJob, "bad_config", "Bad config", false);
+
+    List<String> failTypes =
+        jdbcClient
+            .sql("SELECT event_type FROM outbox_events WHERE aggregate_id = :id ORDER BY id")
+            .param("id", failRun.id().value())
+            .query(String.class)
+            .list();
+    assertEquals(
+        List.of("run.queued", "run.started", "node.started", "node.failed", "run.failed"),
+        failTypes);
+
+    List<String> failPayloads =
+        jdbcClient
+            .sql("SELECT payload::text FROM outbox_events WHERE aggregate_id = :id ORDER BY id")
+            .param("id", failRun.id().value())
+            .query(String.class)
+            .list();
+    for (String payload : failPayloads) {
+      assertTrue(!payload.contains("fail-secret"), "Outbox leaked input: " + payload);
+    }
   }
 }
