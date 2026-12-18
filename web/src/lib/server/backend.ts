@@ -1,4 +1,14 @@
 import type {
+  GraphErrorResponse,
+  SaveWorkflowDraftInput,
+  WorkflowEdge,
+  WorkflowGraph,
+  WorkflowNode,
+  WorkflowNodeType,
+  WorkflowResponse,
+  WorkflowSummaryResponse,
+} from "@/lib/workflow-types";
+import type {
   CreatedInvitationData,
   InvitableRole,
   WorkspaceItem,
@@ -65,6 +75,161 @@ function isWorkspaceRole(value: unknown): value is WorkspaceRole {
 
 function isInvitableRole(value: unknown): value is InvitableRole {
   return value === "admin" || value === "editor" || value === "viewer";
+}
+
+function isWorkflowNodeType(value: unknown): value is WorkflowNodeType {
+  return (
+    value === "manualTrigger" ||
+    value === "webhookTrigger" ||
+    value === "if" ||
+    value === "set" ||
+    value === "httpRequest"
+  );
+}
+
+function parseWorkflowSummary(body: unknown): WorkflowSummaryResponse | null {
+  if (
+    !isRecord(body) ||
+    typeof body.id !== "string" ||
+    typeof body.name !== "string" ||
+    typeof body.updatedAt !== "string"
+  ) {
+    return null;
+  }
+  return {
+    id: body.id,
+    name: body.name,
+    updatedAt: body.updatedAt,
+  };
+}
+
+function parseWorkflowList(body: unknown): WorkflowSummaryResponse[] | null {
+  if (!isRecord(body) || !Array.isArray(body.workflows)) {
+    return null;
+  }
+  const workflows: WorkflowSummaryResponse[] = [];
+  for (const entry of body.workflows) {
+    const parsed = parseWorkflowSummary(entry);
+    if (!parsed) {
+      return null;
+    }
+    workflows.push(parsed);
+  }
+  return workflows;
+}
+
+function parseWorkflowNode(body: unknown): WorkflowNode | null {
+  if (
+    !isRecord(body) ||
+    typeof body.id !== "string" ||
+    !isWorkflowNodeType(body.type) ||
+    typeof body.name !== "string" ||
+    !isRecord(body.parameters) ||
+    !isRecord(body.position) ||
+    typeof body.position.x !== "number" ||
+    typeof body.position.y !== "number"
+  ) {
+    return null;
+  }
+  return {
+    id: body.id,
+    type: body.type,
+    name: body.name,
+    parameters: body.parameters,
+    position: { x: body.position.x, y: body.position.y },
+  };
+}
+
+function parseWorkflowEdge(body: unknown): WorkflowEdge | null {
+  if (
+    !isRecord(body) ||
+    typeof body.source !== "string" ||
+    typeof body.sourceOutput !== "string" ||
+    typeof body.target !== "string"
+  ) {
+    return null;
+  }
+  return {
+    source: body.source,
+    sourceOutput: body.sourceOutput,
+    target: body.target,
+  };
+}
+
+function parseWorkflowGraph(body: unknown): WorkflowGraph | null {
+  if (!isRecord(body) || !Array.isArray(body.nodes) || !Array.isArray(body.edges)) {
+    return null;
+  }
+  const nodes: WorkflowNode[] = [];
+  for (const entry of body.nodes) {
+    const parsed = parseWorkflowNode(entry);
+    if (!parsed) {
+      return null;
+    }
+    nodes.push(parsed);
+  }
+  const edges: WorkflowEdge[] = [];
+  for (const entry of body.edges) {
+    const parsed = parseWorkflowEdge(entry);
+    if (!parsed) {
+      return null;
+    }
+    edges.push(parsed);
+  }
+  return { nodes, edges };
+}
+
+function parseGraphError(body: unknown): GraphErrorResponse | null {
+  if (
+    !isRecord(body) ||
+    typeof body.code !== "string" ||
+    (body.nodeId !== null && typeof body.nodeId !== "string") ||
+    typeof body.message !== "string"
+  ) {
+    return null;
+  }
+  return {
+    code: body.code,
+    nodeId: body.nodeId,
+    message: body.message,
+  };
+}
+
+function parseWorkflowResponse(body: unknown): WorkflowResponse | null {
+  if (
+    !isRecord(body) ||
+    typeof body.id !== "string" ||
+    typeof body.workspaceId !== "string" ||
+    typeof body.name !== "string" ||
+    typeof body.revision !== "number" ||
+    !Array.isArray(body.errors) ||
+    typeof body.createdAt !== "string" ||
+    typeof body.updatedAt !== "string"
+  ) {
+    return null;
+  }
+  const graph = parseWorkflowGraph(body.graph);
+  if (!graph) {
+    return null;
+  }
+  const errors: GraphErrorResponse[] = [];
+  for (const entry of body.errors) {
+    const parsed = parseGraphError(entry);
+    if (!parsed) {
+      return null;
+    }
+    errors.push(parsed);
+  }
+  return {
+    id: body.id,
+    workspaceId: body.workspaceId,
+    name: body.name,
+    revision: body.revision,
+    graph,
+    errors,
+    createdAt: body.createdAt,
+    updatedAt: body.updatedAt,
+  };
 }
 
 async function readJsonSafely(response: Response): Promise<unknown> {
@@ -505,6 +670,181 @@ export async function acceptInvitation(
   }
   if (response.status === 403) {
     return { kind: "forbidden" };
+  }
+  if (response.status === 409) {
+    return { kind: "conflict" };
+  }
+  return { kind: "unavailable" };
+}
+
+export async function listWorkflows(
+  accessToken: string,
+  workspaceId: string,
+  fetchImpl: FetchLike = globalThis.fetch,
+  baseUrl: string = getApiBaseUrl(),
+): Promise<BackendResult<WorkflowSummaryResponse[]>> {
+  let response: Response;
+  try {
+    response = await fetchImpl(
+      `${baseUrl}/api/v1/workspaces/${encodeURIComponent(workspaceId)}/workflows`,
+      {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          Accept: "application/json",
+        },
+        cache: "no-store",
+      },
+    );
+  } catch {
+    return { kind: "unavailable" };
+  }
+
+  if (response.status === 200) {
+    const workflows = parseWorkflowList(await readJsonSafely(response));
+    return workflows ? { kind: "ok", data: workflows } : { kind: "unavailable" };
+  }
+  if (response.status === 401) {
+    return { kind: "unauthorized" };
+  }
+  if (response.status === 403) {
+    return { kind: "forbidden" };
+  }
+  if (response.status === 404) {
+    return { kind: "notFound" };
+  }
+  return { kind: "unavailable" };
+}
+
+export async function createWorkflow(
+  accessToken: string,
+  workspaceId: string,
+  name: string,
+  fetchImpl: FetchLike = globalThis.fetch,
+  baseUrl: string = getApiBaseUrl(),
+): Promise<BackendResult<WorkflowResponse>> {
+  let response: Response;
+  try {
+    response = await fetchImpl(
+      `${baseUrl}/api/v1/workspaces/${encodeURIComponent(workspaceId)}/workflows`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ name }),
+        cache: "no-store",
+      },
+    );
+  } catch {
+    return { kind: "unavailable" };
+  }
+
+  if (response.status === 201) {
+    const workflow = parseWorkflowResponse(await readJsonSafely(response));
+    return workflow ? { kind: "ok", data: workflow } : { kind: "unavailable" };
+  }
+  if (response.status === 400) {
+    const errors = parseFieldErrors(await readJsonSafely(response));
+    return { kind: "fieldErrors", errors };
+  }
+  if (response.status === 401) {
+    return { kind: "unauthorized" };
+  }
+  if (response.status === 403) {
+    return { kind: "forbidden" };
+  }
+  if (response.status === 404) {
+    return { kind: "notFound" };
+  }
+  return { kind: "unavailable" };
+}
+
+export async function getWorkflow(
+  accessToken: string,
+  workspaceId: string,
+  workflowId: string,
+  fetchImpl: FetchLike = globalThis.fetch,
+  baseUrl: string = getApiBaseUrl(),
+): Promise<BackendResult<WorkflowResponse>> {
+  let response: Response;
+  try {
+    response = await fetchImpl(
+      `${baseUrl}/api/v1/workspaces/${encodeURIComponent(workspaceId)}/workflows/${encodeURIComponent(workflowId)}`,
+      {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          Accept: "application/json",
+        },
+        cache: "no-store",
+      },
+    );
+  } catch {
+    return { kind: "unavailable" };
+  }
+
+  if (response.status === 200) {
+    const workflow = parseWorkflowResponse(await readJsonSafely(response));
+    return workflow ? { kind: "ok", data: workflow } : { kind: "unavailable" };
+  }
+  if (response.status === 401) {
+    return { kind: "unauthorized" };
+  }
+  if (response.status === 403) {
+    return { kind: "forbidden" };
+  }
+  if (response.status === 404) {
+    return { kind: "notFound" };
+  }
+  return { kind: "unavailable" };
+}
+
+export async function saveWorkflowDraft(
+  accessToken: string,
+  workspaceId: string,
+  workflowId: string,
+  input: SaveWorkflowDraftInput,
+  fetchImpl: FetchLike = globalThis.fetch,
+  baseUrl: string = getApiBaseUrl(),
+): Promise<BackendResult<WorkflowResponse>> {
+  let response: Response;
+  try {
+    response = await fetchImpl(
+      `${baseUrl}/api/v1/workspaces/${encodeURIComponent(workspaceId)}/workflows/${encodeURIComponent(workflowId)}`,
+      {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify(input),
+        cache: "no-store",
+      },
+    );
+  } catch {
+    return { kind: "unavailable" };
+  }
+
+  if (response.status === 200) {
+    const workflow = parseWorkflowResponse(await readJsonSafely(response));
+    return workflow ? { kind: "ok", data: workflow } : { kind: "unavailable" };
+  }
+  if (response.status === 400) {
+    const errors = parseFieldErrors(await readJsonSafely(response));
+    return { kind: "fieldErrors", errors };
+  }
+  if (response.status === 401) {
+    return { kind: "unauthorized" };
+  }
+  if (response.status === 403) {
+    return { kind: "forbidden" };
+  }
+  if (response.status === 404) {
+    return { kind: "notFound" };
   }
   if (response.status === 409) {
     return { kind: "conflict" };

@@ -5,7 +5,8 @@ import { getMe, listWorkspaces, type UserProfile } from "./backend";
 import { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE } from "./session-cookies";
 
 export type SignedInContext =
-  { kind: "ok"; user: UserProfile; workspaces: WorkspaceItem[] } | { kind: "unavailable" };
+  | { kind: "ok"; accessToken: string; user: UserProfile; workspaces: WorkspaceItem[] }
+  | { kind: "unavailable" };
 
 export async function loadSignedInContext(): Promise<SignedInContext> {
   const cookieStore = await cookies();
@@ -35,6 +36,7 @@ export async function loadSignedInContext(): Promise<SignedInContext> {
 
   return {
     kind: "ok",
+    accessToken,
     user: meResult.data,
     workspaces: workspacesResult.data,
   };

@@ -45,6 +45,12 @@ Expression evaluator value model, DECIMAL128 semantics, optional chaining, limit
 
 Standard expression function library (82 functions), signatures, ReDoS budget, and generated docs are documented in [ADR 0019](docs/adr/0019-expression-functions.md).
 
+Workflows page, workspace navigation, and view-only React Flow canvas are documented in [ADR 0020](docs/adr/0020-workflow-canvas.md).
+
+## Delivery order
+
+2026-12-18: the build order changed to product screens first. Every task from now on must change something visible in the app; the editor's first slice (workflows page, canvas, run button and results, step editing, settings forms) comes next, and the rest of the expression work (type checker, validation endpoint, expressions in node fields) follows it. Reason: after 20 tasks the app showed only sign-up, workspaces and invites, although workflows could already run through the API.
+
 ## Web
 
 All web dependencies are pinned to exact versions in `web/package.json` and locked in `web/pnpm-lock.yaml`.
@@ -71,3 +77,4 @@ All web dependencies are pinned to exact versions in `web/package.json` and lock
 | `pnpm/action-setup` | v6.1.1 (`73e46992e05b19abd31f2f3c20e0e7370d762115`) | 2026-12-16 | https://github.com/pnpm/action-setup/releases/tag/v6.1.1 |
 | `@playwright/test` | 1.66.0 | 2026-12-10 | https://registry.npmjs.org/@playwright/test/1.66.0 |
 | `actions/upload-artifact` | v7.0.2 (`cf430e030ddbb5b0abf93d22962f4752f3646cd9`) | 2026-12-17 | https://github.com/actions/upload-artifact/releases/tag/v7.0.2 |
+| `@xyflow/react` | 13.1.0 | 2026-12-18 | https://registry.npmjs.org/@xyflow/react/13.1.0 (published 2026-12-10T14:27:04Z) |

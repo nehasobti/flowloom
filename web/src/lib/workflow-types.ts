@@ -1,0 +1,174 @@
+import type { WorkspaceRole } from "./workspace-types";
+
+export type WorkflowNodeType = "manualTrigger" | "webhookTrigger" | "if" | "set" | "httpRequest";
+
+export interface WorkflowNodePosition {
+  x: number;
+  y: number;
+}
+
+export interface WorkflowNode {
+  id: string;
+  type: WorkflowNodeType;
+  name: string;
+  parameters: Record<string, unknown>;
+  position: WorkflowNodePosition;
+}
+
+export interface WorkflowEdge {
+  source: string;
+  sourceOutput: string;
+  target: string;
+}
+
+export interface WorkflowGraph {
+  nodes: WorkflowNode[];
+  edges: WorkflowEdge[];
+}
+
+export interface GraphErrorResponse {
+  code: string;
+  nodeId: string | null;
+  message: string;
+}
+
+export interface WorkflowSummaryResponse {
+  id: string;
+  name: string;
+  updatedAt: string;
+}
+
+export interface WorkflowListResponse {
+  workflows: WorkflowSummaryResponse[];
+}
+
+export interface WorkflowResponse {
+  id: string;
+  workspaceId: string;
+  name: string;
+  revision: number;
+  graph: WorkflowGraph;
+  errors: GraphErrorResponse[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SaveWorkflowDraftInput {
+  name: string;
+  revision: number;
+  graph: WorkflowGraph;
+}
+
+export type WorkflowTemplateChoice = "blank" | "lead-routing";
+
+export interface CreateWorkflowActionState {
+  name: string;
+  template: WorkflowTemplateChoice;
+  fieldError?: string;
+  formError?: string;
+  submissionId: number;
+}
+
+const UUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+export function isUuid(value: string): boolean {
+  return UUID_REGEX.test(value);
+}
+
+export function canEditWorkflows(role: WorkspaceRole): boolean {
+  return role === "owner" || role === "admin" || role === "editor";
+}
+
+export const EXAMPLE_LEAD_ROUTING_GRAPH: WorkflowGraph = {
+  nodes: [
+    {
+      id: "start",
+      type: "manualTrigger",
+      name: "Start",
+      parameters: {},
+      position: { x: 40, y: 140 },
+    },
+    {
+      id: "add-source",
+      type: "set",
+      name: "Add source",
+      parameters: {
+        values: { source: "website" },
+        keepInput: true,
+      },
+      position: { x: 320, y: 140 },
+    },
+    {
+      id: "big-deal",
+      type: "if",
+      name: "Big deal?",
+      parameters: {
+        path: "amount",
+        operator: "greaterThan",
+        value: 100,
+      },
+      position: { x: 600, y: 140 },
+    },
+    {
+      id: "mark-vip",
+      type: "set",
+      name: "Mark VIP",
+      parameters: {
+        values: { tier: "vip" },
+        keepInput: true,
+      },
+      position: { x: 920, y: 40 },
+    },
+    {
+      id: "mark-standard",
+      type: "set",
+      name: "Mark standard",
+      parameters: {
+        values: { tier: "standard" },
+        keepInput: true,
+      },
+      position: { x: 920, y: 240 },
+    },
+  ],
+  edges: [
+    { source: "start", sourceOutput: "main", target: "add-source" },
+    { source: "add-source", sourceOutput: "main", target: "big-deal" },
+    { source: "big-deal", sourceOutput: "true", target: "mark-vip" },
+    { source: "big-deal", sourceOutput: "false", target: "mark-standard" },
+  ],
+};
+
+export function formatRelativeTime(isoDate: string, now: Date = new Date()): string {
+  const timestamp = Date.parse(isoDate);
+  if (Number.isNaN(timestamp)) {
+    return isoDate;
+  }
+  const diffSeconds = Math.max(0, Math.floor((now.getTime() - timestamp) / 1000));
+  if (diffSeconds < 60) {
+    return "just now";
+  }
+  const diffMinutes = Math.floor(diffSeconds / 60);
+  if (diffMinutes < 60) {
+    return `${diffMinutes} min ago`;
+  }
+  const diffHours = Math.floor(diffMinutes / 60);
+  if (diffHours < 24) {
+    return `${diffHours} hr ago`;
+  }
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays === 1) {
+    return "1 day ago";
+  }
+  if (diffDays < 30) {
+    return `${diffDays} days ago`;
+  }
+  const diffMonths = Math.floor(diffDays / 30);
+  if (diffMonths === 1) {
+    return "1 mo ago";
+  }
+  if (diffMonths < 12) {
+    return `${diffMonths} mo ago`;
+  }
+  const diffYears = Math.floor(diffDays / 365);
+  return diffYears === 1 ? "1 yr ago" : `${diffYears} yr ago`;
+}

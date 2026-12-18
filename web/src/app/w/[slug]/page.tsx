@@ -1,19 +1,19 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { logoutAction } from "@/app/auth/actions";
-import { inviteMemberAction } from "@/app/workspaces/actions";
+import { createWorkflowAction } from "@/app/w/workflow-actions";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/Button";
-import { InviteMemberForm } from "@/components/InviteMemberForm";
+import { WorkflowsView } from "@/components/WorkflowsView";
+import { listWorkflows } from "@/lib/server/backend";
 import { loadSignedInContext } from "@/lib/server/viewer";
 import pageStyles from "@/app/page.module.css";
-import styles from "./page.module.css";
 
-interface WorkspacePageProps {
+interface WorkspaceWorkflowsPageProps {
   params: Promise<{ slug: string }>;
 }
 
-export default async function WorkspacePage({ params }: WorkspacePageProps) {
+export default async function WorkspaceWorkflowsPage({ params }: WorkspaceWorkflowsPageProps) {
   const { slug } = await params;
   const context = await loadSignedInContext();
 
@@ -43,24 +43,47 @@ export default async function WorkspacePage({ params }: WorkspacePageProps) {
     notFound();
   }
 
+  const workflowsResult = await listWorkflows(context.accessToken, workspace.id);
+  if (workflowsResult.kind === "unauthorized") {
+    redirect("/auth/clear-session");
+  }
+  if (workflowsResult.kind === "notFound") {
+    notFound();
+  }
+  if (workflowsResult.kind !== "ok") {
+    return (
+      <AppShell
+        displayName={context.user.displayName}
+        workspaces={context.workspaces}
+        currentWorkspace={workspace}
+        activeNav="workflows"
+      >
+        <div className={pageStyles.unavailable}>
+          <p role="alert" className={pageStyles.error}>
+            Flowloom is unavailable. Try again in a moment.
+          </p>
+          <Link href={`/w/${encodeURIComponent(slug)}`} className={pageStyles.retryLink}>
+            Retry
+          </Link>
+        </div>
+      </AppShell>
+    );
+  }
+
   return (
     <AppShell
       displayName={context.user.displayName}
       workspaces={context.workspaces}
       currentWorkspace={workspace}
+      activeNav="workflows"
     >
-      <div className={styles.content}>
-        <header className={styles.header}>
-          <h1 className={styles.title}>{workspace.name}</h1>
-          <p className={styles.role}>Your role: {workspace.role}</p>
-        </header>
-
-        <InviteMemberForm
-          workspaceId={workspace.id}
-          currentRole={workspace.role}
-          action={inviteMemberAction}
-        />
-      </div>
+      <WorkflowsView
+        workspaceId={workspace.id}
+        workspaceSlug={workspace.slug}
+        role={workspace.role}
+        workflows={workflowsResult.data}
+        createAction={createWorkflowAction}
+      />
     </AppShell>
   );
 }
