@@ -1,0 +1,16 @@
+package io.flowloom.expression;
+
+public enum EvaluationErrorCode {
+  INVALID_INPUT,
+  DIVISION_BY_ZERO,
+  NUMBER_OVERFLOW,
+  TYPE_ERROR,
+  NULL_VALUE,
+  UNKNOWN_FUNCTION,
+  WRONG_ARGUMENTS,
+  FUNCTION_ERROR,
+  STEP_LIMIT,
+  STRING_TOO_LONG,
+  VALUE_TOO_LARGE,
+  INTERNAL_ERROR
+}

@@ -107,6 +107,16 @@ class ExpressionParserTest {
     assertPrinted(
         "map($json.rows, r => filter(r, c => c > 0))",
         "(call map (. $json rows) (=> (r) (call filter r (=> (c) (> c 0)))))");
+    assertPrinted(
+        "map($json.a, x => map(x, y => x + y))",
+        "(call map (. $json a) (=> (x) (call map x (=> (y) (+ x y)))))");
+
+    // Unknown identifier inside a lambda body
+    ParseResult<Expr> unknownInLambda = ExpressionParser.parse("map($json.items, x => y)");
+    assertFalse(unknownInLambda.isOk());
+    assertEquals(
+        ExpressionErrorCode.UNKNOWN_IDENTIFIER, unknownInLambda.errors().getFirst().code());
+    assertEquals(new Span(22, 23, 1, 23), unknownInLambda.errors().getFirst().span());
 
     // Param not visible outside its body
     ParseResult<Expr> leaked = ExpressionParser.parse("map($json.items, x => x) + x");
