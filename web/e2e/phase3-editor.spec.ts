@@ -21,29 +21,56 @@ function nodeByName(page: Page, name: string): Locator {
     .first();
 }
 
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+async function waitForStableBox(locator: Locator, timeoutMs = 3_000): Promise<Box> {
+  const deadline = Date.now() + timeoutMs;
+  let previous: Box | null = null;
+  while (Date.now() < deadline) {
+    const current = await locator.boundingBox();
+    if (
+      current &&
+      previous &&
+      current.x === previous.x &&
+      current.y === previous.y &&
+      current.width === previous.width &&
+      current.height === previous.height
+    ) {
+      return current;
+    }
+    previous = current;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const finalBox = await locator.boundingBox();
+  expect(finalBox, "Element bounding box did not stabilize").not.toBeNull();
+  return finalBox!;
+}
+
 async function connectHandles(
   page: Page,
   sourceHandle: Locator,
   targetHandle: Locator,
 ): Promise<void> {
-  const srcBox = await sourceHandle.boundingBox();
-  const dstBox = await targetHandle.boundingBox();
-  expect(srcBox).not.toBeNull();
-  expect(dstBox).not.toBeNull();
+  const srcBox = await waitForStableBox(sourceHandle);
+  const dstBox = await waitForStableBox(targetHandle);
 
-  await page.mouse.move(srcBox!.x + srcBox!.width / 2, srcBox!.y + srcBox!.height / 2);
+  await page.mouse.move(srcBox.x + srcBox.width / 2, srcBox.y + srcBox.height / 2);
   await page.mouse.down();
-  await page.mouse.move(dstBox!.x + dstBox!.width / 2, dstBox!.y + dstBox!.height / 2, {
+  await page.mouse.move(dstBox.x + dstBox.width / 2, dstBox.y + dstBox.height / 2, {
     steps: 12,
   });
   await page.mouse.up();
 }
 
 async function dragNodeBy(page: Page, node: Locator, dx: number, dy: number): Promise<void> {
-  const box = await node.boundingBox();
-  expect(box).not.toBeNull();
-  const startX = box!.x + box!.width / 2;
-  const startY = box!.y + box!.height / 2;
+  const box = await waitForStableBox(node);
+  const startX = box.x + box.width / 2;
+  const startY = box.y + box.height / 2;
   await page.mouse.move(startX, startY);
   await page.mouse.down();
   await page.mouse.move(startX + dx, startY + dy, { steps: 10 });
@@ -55,9 +82,8 @@ async function assertNoOverlappingNodes(page: Page, expectedCount: number): Prom
   await expect(nodes).toHaveCount(expectedCount);
   const boxes = [];
   for (let i = 0; i < expectedCount; i++) {
-    const box = await nodes.nth(i).boundingBox();
-    expect(box).not.toBeNull();
-    boxes.push(box!);
+    const box = await waitForStableBox(nodes.nth(i));
+    boxes.push(box);
   }
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
@@ -228,13 +254,11 @@ test("Phase 3 editor: placement, auto-connect, handle-over-edge, no UUIDs, persi
     await expect(page.locator(".react-flow__edge")).toHaveCount(4);
 
     // 8. Drag Set 2 down, wait for Saved, reload, and verify new position persisted
-    const beforeDragBox = await nodeByName(page, "Set 2").boundingBox();
-    expect(beforeDragBox).not.toBeNull();
+    const beforeDragBox = await waitForStableBox(nodeByName(page, "Set 2"));
     await dragNodeBy(page, nodeByName(page, "Set 2"), 0, 60);
     await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 10_000 });
-    const afterDragBox = await nodeByName(page, "Set 2").boundingBox();
-    expect(afterDragBox).not.toBeNull();
-    expect(Math.abs(afterDragBox!.y - beforeDragBox!.y)).toBeGreaterThanOrEqual(20);
+    const afterDragBox = await waitForStableBox(nodeByName(page, "Set 2"));
+    expect(Math.abs(afterDragBox.y - beforeDragBox.y)).toBeGreaterThanOrEqual(20);
 
     await page.reload();
     await expect(page.locator(".react-flow__node")).toHaveCount(5);
