@@ -196,7 +196,7 @@ class RunEndpointTest {
         .jsonPath("$.errors[0].code")
         .isEqualTo("EMPTY_GRAPH");
 
-    // 2. Webhook-only trigger -> no_manual_trigger
+    // 2. Webhook-only trigger -> accepted via startWebhookRun with wrapped {body, query, headers}
     UUID webhookWf = createWorkflow(ownerToken, wsId, "Webhook Only");
     saveDraft(
         ownerToken,
@@ -207,23 +207,58 @@ class RunEndpointTest {
         """
         {
           "nodes": [
-            {"id":"w1","type":"webhookTrigger","name":"Hook","parameters":{},"position":{"x":0,"y":0}}
+            {"id":"w1","type":"webhookTrigger","name":"Hook","parameters":{},"position":{"x":0,"y":0}},
+            {"id":"s1","type":"set","name":"Tag","parameters":{"values":{"source":"hook"},"keepInput":true},"position":{"x":200,"y":0}}
           ],
-          "edges": []
+          "edges": [
+            {"source":"w1","sourceOutput":"main","target":"s1"}
+          ]
         }
         """);
+    StartRunResponse webhookStarted =
+        client
+            .post()
+            .uri("/api/v1/workspaces/" + wsId + "/workflows/" + webhookWf + "/runs")
+            .header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(
+                """
+                {"payload":{"amount":250}}
+                """)
+            .exchange()
+            .expectStatus()
+            .isAccepted()
+            .expectBody(StartRunResponse.class)
+            .returnResult()
+            .getResponseBody();
+
+    assertNotNull(webhookStarted);
+    assertEquals("queued", webhookStarted.status());
+
+    drainQueueWithCoreNodes();
+
     client
-        .post()
-        .uri("/api/v1/workspaces/" + wsId + "/workflows/" + webhookWf + "/runs")
+        .get()
+        .uri(
+            "/api/v1/workspaces/"
+                + wsId
+                + "/workflows/"
+                + webhookWf
+                + "/runs/"
+                + webhookStarted.id())
         .header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
-        .contentType(MediaType.APPLICATION_JSON)
-        .body("{}")
         .exchange()
         .expectStatus()
-        .isEqualTo(422)
+        .isOk()
         .expectBody()
-        .jsonPath("$.code")
-        .isEqualTo("no_manual_trigger");
+        .jsonPath("$.status")
+        .isEqualTo("succeeded")
+        .jsonPath("$.triggerType")
+        .isEqualTo("webhook")
+        .jsonPath("$.nodes[1].output.source")
+        .isEqualTo("hook")
+        .jsonPath("$.nodes[1].output.body.amount")
+        .isEqualTo(250);
 
     // 3. Contains httpRequest -> supported in Phase 2 Step 4 (202 Accepted)
     UUID httpWf = createWorkflow(ownerToken, wsId, "Http Flow");

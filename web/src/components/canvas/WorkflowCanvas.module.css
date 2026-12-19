@@ -1551,3 +1551,48 @@
   border: 1px solid var(--color-warning);
   background-color: var(--color-bg-subtle);
 }
+
+/* Webhook settings & Test request body helper */
+.runPopoverHelp {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  line-height: 1.4;
+}
+
+.webhookUrlRow {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.webhookWarning {
+  margin: 0;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  color: var(--color-warning);
+}
+
+.webhookConfirmBox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-subtle);
+}
+
+.webhookConfirmText {
+  margin: 0;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  color: var(--color-text);
+}
+
+.webhookConfirmActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}

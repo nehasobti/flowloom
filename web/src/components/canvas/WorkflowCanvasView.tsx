@@ -59,6 +59,8 @@ import { useDraftAutosave } from "@/lib/canvas/use-draft-autosave";
 import { useRunPolling } from "@/lib/canvas/use-run-polling";
 import {
   hasManualTrigger as checkHasManualTrigger,
+  hasRunnableTrigger as checkHasRunnableTrigger,
+  hasWebhookTrigger as checkHasWebhookTrigger,
   type RunDetailResponse,
   type RunSummaryResponse,
 } from "@/lib/run-types";
@@ -437,7 +439,11 @@ export function WorkflowCanvasView({
     () => Array.from(settingsProblemsMap.values()),
     [settingsProblemsMap],
   );
-  const manualTriggerPresent = useMemo(() => checkHasManualTrigger(draftGraph), [draftGraph]);
+  const runnableTriggerPresent = useMemo(() => checkHasRunnableTrigger(draftGraph), [draftGraph]);
+  const isWebhookOnlyTrigger = useMemo(
+    () => !checkHasManualTrigger(draftGraph) && checkHasWebhookTrigger(draftGraph),
+    [draftGraph],
+  );
   const triggerPresent = useMemo(() => hasTriggerNode(draftGraph), [draftGraph]);
 
   const refreshRunsList = useCallback(async () => {
@@ -931,7 +937,8 @@ export function WorkflowCanvasView({
         }}
         onSelectErrorNode={handleSelectErrorNode}
         canRun={canRun}
-        hasManualTrigger={manualTriggerPresent}
+        hasTrigger={runnableTriggerPresent}
+        isWebhookTrigger={isWebhookOnlyTrigger}
         runs={runs}
         activeRunId={activeRunId}
         activeRun={activeRun}
@@ -1105,10 +1112,14 @@ export function WorkflowCanvasView({
             node={singleSelectedNode}
             allNodes={draftGraph.nodes}
             editable={isEditable}
+            workspaceSlug={workspaceSlug}
+            workflowId={workflow.id}
             onClose={clearNodeSelection}
             onRename={handleRenameNode}
             onUpdateParameters={handleUpdateNodeParameters}
             onFormErrorChange={handleFormErrorChange}
+            onFlushAutosave={flushAutosave}
+            onUnauthorized={handleUnauthorized}
           />
         ) : null}
       </div>

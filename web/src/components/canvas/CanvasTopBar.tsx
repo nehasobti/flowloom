@@ -35,7 +35,8 @@ export interface CanvasTopBarProps {
   onRetrySave?: () => void;
   onSelectErrorNode?: (nodeId: string) => void;
   canRun?: boolean;
-  hasManualTrigger?: boolean;
+  hasTrigger?: boolean;
+  isWebhookTrigger?: boolean;
   runs?: RunSummaryResponse[];
   activeRunId?: string | null;
   activeRun?: RunDetailResponse | null;
@@ -61,7 +62,8 @@ export function CanvasTopBar({
   onRetrySave,
   onSelectErrorNode,
   canRun = false,
-  hasManualTrigger = true,
+  hasTrigger = true,
+  isWebhookTrigger = false,
   runs = [],
   activeRunId = null,
   activeRun = null,
@@ -111,8 +113,8 @@ export function CanvasTopBar({
   const disabledReason =
     errorCount > 0
       ? `Fix ${errorCount} ${errorCount === 1 ? "problem" : "problems"} first`
-      : !hasManualTrigger
-        ? "Add a Manual trigger to run from here"
+      : !hasTrigger
+        ? "Add a trigger to run from here"
         : null;
 
   const runStatus: RunStatus = activeRun?.status ?? "queued";
@@ -272,6 +274,7 @@ export function CanvasTopBar({
                 open={runPopoverOpen}
                 submitting={startingRun}
                 serverError={startRunError}
+                isWebhookTrigger={isWebhookTrigger}
                 onClose={onCloseRunPopover}
                 onRun={onStartRun}
                 anchorRef={runButtonRef}

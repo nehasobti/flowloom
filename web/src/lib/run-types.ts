@@ -70,6 +70,14 @@ export function hasManualTrigger(graph: WorkflowGraph): boolean {
   return graph.nodes.some((node) => node.type === "manualTrigger");
 }
 
+export function hasWebhookTrigger(graph: WorkflowGraph): boolean {
+  return graph.nodes.some((node) => node.type === "webhookTrigger");
+}
+
+export function hasRunnableTrigger(graph: WorkflowGraph): boolean {
+  return hasManualTrigger(graph) || hasWebhookTrigger(graph);
+}
+
 export function formatRunStatus(status: RunStatus | NodeExecutionStatus): string {
   switch (status) {
     case "queued":

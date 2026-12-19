@@ -2,6 +2,8 @@ package io.flowloom.security.run;
 
 import io.flowloom.engine.graph.GraphError;
 import io.flowloom.engine.graph.GraphValidator;
+import io.flowloom.engine.graph.Node;
+import io.flowloom.engine.graph.NodeType;
 import io.flowloom.engine.graph.WorkflowGraph;
 import io.flowloom.engine.run.RunPlanner;
 import io.flowloom.security.identity.UserId;
@@ -16,9 +18,11 @@ import io.flowloom.security.workspace.WorkspaceId;
 import io.flowloom.security.workspace.WorkspaceNotFoundException;
 import io.flowloom.security.workspace.WorkspacePolicy;
 import io.flowloom.security.workspace.WorkspaceRepository;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 public final class RunService {
 
@@ -61,11 +65,22 @@ public final class RunService {
       throw new RunInvalidWorkflowException(errors);
     }
 
-    if (RunPlanner.startNodes(graph).isEmpty()) {
-      throw new NoManualTriggerException();
+    if (!RunPlanner.startNodes(graph).isEmpty()) {
+      return runRepository.startManualRun(workspaceId, workflowId, graph, payload, userId);
     }
 
-    return runRepository.startManualRun(workspaceId, workflowId, graph, payload, userId);
+    Optional<Node> webhookTrigger =
+        graph.nodes().stream().filter(n -> n.type() == NodeType.WEBHOOK_TRIGGER).findFirst();
+    if (webhookTrigger.isPresent()) {
+      Map<String, Object> wrappedPayload = new LinkedHashMap<>();
+      wrappedPayload.put("body", payload);
+      wrappedPayload.put("query", Map.of());
+      wrappedPayload.put("headers", Map.of());
+      return runRepository.startWebhookRun(
+          workspaceId, workflowId, graph, webhookTrigger.get().id(), wrappedPayload, userId);
+    }
+
+    throw new NoManualTriggerException();
   }
 
   public List<WorkflowRunSummary> listRuns(
