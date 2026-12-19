@@ -4,17 +4,27 @@ import { logoutAction } from "@/app/auth/actions";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/Button";
 import { WorkflowCanvasView } from "@/components/canvas/WorkflowCanvasView";
-import { getWorkflow } from "@/lib/server/backend";
+import { canStartRuns, type RunDetailResponse, type RunSummaryResponse } from "@/lib/run-types";
+import { getRun, getWorkflow, listRuns } from "@/lib/server/backend";
 import { loadSignedInContext } from "@/lib/server/viewer";
 import { isUuid } from "@/lib/workflow-types";
 import pageStyles from "@/app/page.module.css";
 
 interface WorkflowCanvasPageProps {
   params: Promise<{ slug: string; workflowId: string }>;
+  searchParams: Promise<{ run?: string | string[] }>;
 }
 
-export default async function WorkflowCanvasPage({ params }: WorkflowCanvasPageProps) {
+export default async function WorkflowCanvasPage({
+  params,
+  searchParams,
+}: WorkflowCanvasPageProps) {
   const { slug, workflowId } = await params;
+  const resolvedSearchParams = await searchParams;
+  const rawRunParam = Array.isArray(resolvedSearchParams.run)
+    ? resolvedSearchParams.run[0]
+    : resolvedSearchParams.run;
+  const initialRunId = rawRunParam && isUuid(rawRunParam) ? rawRunParam : null;
 
   if (!isUuid(workflowId)) {
     notFound();
@@ -100,6 +110,22 @@ export default async function WorkflowCanvasPage({ params }: WorkflowCanvasPageP
     );
   }
 
+  const [runsResult, initialRunResult] = await Promise.all([
+    listRuns(context.accessToken, workspace.id, workflowId),
+    initialRunId ? getRun(context.accessToken, workspace.id, workflowId, initialRunId) : null,
+  ]);
+
+  if (
+    runsResult.kind === "unauthorized" ||
+    (initialRunResult !== null && initialRunResult.kind === "unauthorized")
+  ) {
+    redirect("/auth/clear-session");
+  }
+
+  const initialRuns: RunSummaryResponse[] = runsResult.kind === "ok" ? runsResult.data : [];
+  const initialRunDetail: RunDetailResponse | null =
+    initialRunResult && initialRunResult.kind === "ok" ? initialRunResult.data : null;
+
   return (
     <AppShell
       displayName={context.user.displayName}
@@ -108,7 +134,15 @@ export default async function WorkflowCanvasPage({ params }: WorkflowCanvasPageP
       activeNav="workflows"
       fullBleed
     >
-      <WorkflowCanvasView workspaceSlug={workspace.slug} workflow={workflowResult.data} />
+      <WorkflowCanvasView
+        workspaceId={workspace.id}
+        workspaceSlug={workspace.slug}
+        workflow={workflowResult.data}
+        canRun={canStartRuns(workspace.role)}
+        initialRuns={initialRuns}
+        initialRunId={initialRunId}
+        initialRunDetail={initialRunDetail}
+      />
     </AppShell>
   );
 }

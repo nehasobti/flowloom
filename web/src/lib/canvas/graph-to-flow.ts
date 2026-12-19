@@ -41,6 +41,14 @@ export const NODE_TYPE_META: Record<WorkflowNodeType, NodeTypeMeta> = {
   },
 };
 
+export type NodeRunVisualStatus = "queued" | "running" | "succeeded" | "failed" | "not_run";
+
+export interface NodeRunVisualState {
+  status: NodeRunVisualStatus;
+  errorMessage: string | null;
+  selected: boolean;
+}
+
 export interface WorkflowNodeData extends Record<string, unknown> {
   label: string;
   nodeType: WorkflowNodeType;
@@ -49,6 +57,7 @@ export interface WorkflowNodeData extends Record<string, unknown> {
   isTrigger: boolean;
   outputs: readonly string[];
   errors: GraphErrorResponse[];
+  runState?: NodeRunVisualState;
 }
 
 export type FlowWorkflowNode = Node<WorkflowNodeData, "workflowNode">;

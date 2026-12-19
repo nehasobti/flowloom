@@ -107,9 +107,9 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
-      - name: Build backend jar
+      - name: Build backend jars
         working-directory: backend
-        run: ./gradlew :app-api:bootJar --no-daemon
+        run: ./gradlew :app-api:bootJar :app-worker:bootJar --no-daemon
 
       - name: Generate per-run JWT secret
         run: |
@@ -133,6 +133,22 @@ jobs:
           echo "Backend failed to become healthy within 90 seconds"
           tail -n 100 backend.log
           exit 1
+
+      - name: Start worker
+        env:
+          FLOWLOOM_DB_URL: jdbc:postgresql://localhost:5432/flowloom
+          FLOWLOOM_DB_USER: flowloom
+          FLOWLOOM_DB_PASSWORD: e2e-only-not-secret
+          FLOWLOOM_WORKER_ID: ci-worker
+        run: |
+          java -jar backend/app-worker/build/libs/app-worker-0.1.0-SNAPSHOT.jar > worker.log 2>&1 &
+          WORKER_PID=$!
+          sleep 2
+          if ! kill -0 "$WORKER_PID" 2>/dev/null; then
+            echo "Worker exited unexpectedly"
+            tail -n 100 worker.log
+            exit 1
+          fi
 
       - name: Set up pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -173,3 +189,4 @@ jobs:
             web/playwright-report
             web/test-results
             backend.log
+            worker.log

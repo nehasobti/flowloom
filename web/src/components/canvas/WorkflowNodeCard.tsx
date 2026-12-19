@@ -1,7 +1,7 @@
 "use client";
 
 import { Handle, Position, type NodeProps } from "@xyflow/react";
-import type { FlowWorkflowNode } from "@/lib/canvas/graph-to-flow";
+import type { FlowWorkflowNode, NodeRunVisualStatus } from "@/lib/canvas/graph-to-flow";
 import styles from "./WorkflowCanvas.module.css";
 
 const ACCENT_CLASS: Record<FlowWorkflowNode["data"]["nodeType"], string> = {
@@ -12,15 +12,52 @@ const ACCENT_CLASS: Record<FlowWorkflowNode["data"]["nodeType"], string> = {
   httpRequest: styles.iconHttp ?? "",
 };
 
+const RUN_CARD_CLASS: Record<NodeRunVisualStatus, string> = {
+  queued: styles.nodeCardQueued ?? "",
+  running: styles.nodeCardRunning ?? "",
+  succeeded: styles.nodeCardSucceeded ?? "",
+  failed: styles.nodeCardFailed ?? "",
+  not_run: styles.nodeCardNotRun ?? "",
+};
+
+const RUN_BADGE_CLASS: Record<Exclude<NodeRunVisualStatus, "not_run">, string> = {
+  queued: styles.runBadgeQueued ?? "",
+  running: styles.runBadgeRunning ?? "",
+  succeeded: styles.runBadgeSucceeded ?? "",
+  failed: styles.runBadgeFailed ?? "",
+};
+
+const RUN_BADGE_ICON: Record<Exclude<NodeRunVisualStatus, "not_run">, string> = {
+  queued: "◷",
+  running: "●",
+  succeeded: "✓",
+  failed: "✕",
+};
+
 export function WorkflowNodeCard({ data }: NodeProps<FlowWorkflowNode>) {
   const hasErrors = data.errors.length > 0;
   const errorTooltip = data.errors.map((err) => err.message).join("; ");
   const isBranching = data.outputs.length > 1;
+  const runState = data.runState;
+
+  const cardClasses = [styles.nodeCard];
+  if (runState) {
+    cardClasses.push(RUN_CARD_CLASS[runState.status]);
+    if (runState.selected) {
+      cardClasses.push(styles.nodeCardSelected ?? "");
+    }
+  } else if (hasErrors) {
+    cardClasses.push(styles.nodeCardError ?? "");
+  }
 
   return (
     <div
-      className={hasErrors ? `${styles.nodeCard} ${styles.nodeCardError}` : styles.nodeCard}
+      className={cardClasses.filter(Boolean).join(" ")}
       data-node-type={data.nodeType}
+      data-run-status={runState?.status}
+      title={
+        runState?.status === "failed" && runState.errorMessage ? runState.errorMessage : undefined
+      }
     >
       {!data.isTrigger ? (
         <Handle
@@ -40,7 +77,23 @@ export function WorkflowNodeCard({ data }: NodeProps<FlowWorkflowNode>) {
           <span className={styles.nodeTypeLabel}>{data.typeLabel}</span>
           <span className={styles.nodeName}>{data.label}</span>
         </div>
-        {hasErrors ? (
+        {runState && runState.status !== "not_run" ? (
+          <span
+            className={`${styles.runBadge} ${RUN_BADGE_CLASS[runState.status]}`}
+            title={
+              runState.status === "failed" && runState.errorMessage
+                ? runState.errorMessage
+                : runState.status
+            }
+            aria-label={
+              runState.status === "failed" && runState.errorMessage
+                ? `Failed: ${runState.errorMessage}`
+                : runState.status
+            }
+          >
+            {RUN_BADGE_ICON[runState.status]}
+          </span>
+        ) : !runState && hasErrors ? (
           <span
             className={styles.errorBadge}
             title={errorTooltip}

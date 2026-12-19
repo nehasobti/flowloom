@@ -5,6 +5,7 @@ import type { WorkspaceItem } from "@/lib/workspace-types";
 import { Menu } from "./Menu";
 import menuStyles from "./Menu.module.css";
 import { ThemeToggle } from "./ThemeToggle";
+import { WorkspaceSidebar } from "./WorkspaceSidebar";
 import styles from "./AppShell.module.css";
 
 export type WorkspaceNavSection = "workflows" | "members";
@@ -29,7 +30,7 @@ export function AppShell({
   const switcherLabel = currentWorkspace ? currentWorkspace.name : "Workspaces";
 
   return (
-    <div className={styles.shell}>
+    <div className={fullBleed ? `${styles.shell} ${styles.shellFullBleed}` : styles.shell}>
       <header className={styles.header}>
         <div className={styles.left}>
           <Link href="/" className={styles.brand}>
@@ -76,34 +77,13 @@ export function AppShell({
         </div>
       </header>
 
-      <div className={styles.body}>
+      <div className={fullBleed ? `${styles.body} ${styles.bodyFullBleed}` : styles.body}>
         {currentWorkspace ? (
-          <aside className={styles.sidebar}>
-            <nav aria-label="Workspace navigation" className={styles.nav}>
-              <Link
-                href={`/w/${currentWorkspace.slug}`}
-                className={
-                  activeNav === "workflows"
-                    ? `${styles.navLink} ${styles.navLinkActive}`
-                    : styles.navLink
-                }
-                aria-current={activeNav === "workflows" ? "page" : undefined}
-              >
-                Workflows
-              </Link>
-              <Link
-                href={`/w/${currentWorkspace.slug}/members`}
-                className={
-                  activeNav === "members"
-                    ? `${styles.navLink} ${styles.navLinkActive}`
-                    : styles.navLink
-                }
-                aria-current={activeNav === "members" ? "page" : undefined}
-              >
-                Members
-              </Link>
-            </nav>
-          </aside>
+          <WorkspaceSidebar
+            workspaceSlug={currentWorkspace.slug}
+            activeNav={activeNav}
+            defaultCollapsed={fullBleed}
+          />
         ) : null}
 
         <main className={fullBleed ? styles.mainFullBleed : styles.main}>{children}</main>
