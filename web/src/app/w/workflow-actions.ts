@@ -8,6 +8,7 @@ import {
   listWebhooks,
   listWorkspaces,
   saveWorkflowDraft,
+  validateExpressions,
   type WebhookEndpointSummary,
 } from "@/lib/server/backend";
 import { getPublicApiBaseUrl } from "@/lib/server/config";
@@ -16,6 +17,7 @@ import {
   EXAMPLE_LEAD_ROUTING_GRAPH,
   isUuid,
   type CreateWorkflowActionState,
+  type ExpressionValidationItem,
   type SaveWorkflowDraftInput,
   type WorkflowResponse,
   type WorkflowTemplateChoice,
@@ -253,6 +255,33 @@ export async function createWebhookAction(
   }
   if (result.kind === "notFound") {
     return { ok: false, kind: "not_found" };
+  }
+  if (result.kind === "invalid") {
+    return { ok: false, kind: "invalid" };
+  }
+  return { ok: false, kind: "unavailable" };
+}
+
+export type ValidateExpressionsActionResult =
+  | { ok: true; results: ExpressionValidationItem[] }
+  | { ok: false; kind: "invalid" | "unauthorized" | "unavailable" };
+
+export async function validateExpressionsAction(
+  texts: string[],
+): Promise<ValidateExpressionsActionResult> {
+  if (!Array.isArray(texts) || texts.length === 0) {
+    return { ok: true, results: [] };
+  }
+  const accessToken = (await cookies()).get(ACCESS_TOKEN_COOKIE)?.value;
+  if (!accessToken) {
+    return { ok: false, kind: "unauthorized" };
+  }
+  const result = await validateExpressions(accessToken, texts);
+  if (result.kind === "ok") {
+    return { ok: true, results: result.data };
+  }
+  if (result.kind === "unauthorized") {
+    return { ok: false, kind: "unauthorized" };
   }
   if (result.kind === "invalid") {
     return { ok: false, kind: "invalid" };

@@ -4,4 +4,5 @@ plugins {
 
 dependencies {
   api(project(":engine-core"))
+  implementation(project(":expression"))
 }

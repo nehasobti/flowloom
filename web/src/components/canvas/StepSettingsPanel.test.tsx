@@ -527,4 +527,52 @@ describe("StepSettingsPanel", () => {
     expect(screen.getByText("Close the expression with }}")).toBeTruthy();
     expect(onFormErrorChange).toHaveBeenLastCalledWith("s1", "Close the expression with }}");
   });
+
+  it("shows live ExpressionErrorHint with aria-invalid and reports form error after debounce", async () => {
+    const onFormErrorChange = vi.fn();
+    const validateExpressions = vi.fn(async (texts: string[]) => ({
+      ok: true as const,
+      results: texts.map((t) =>
+        t.includes("$json.")
+          ? { errors: [{ start: 11, end: 12, message: "Expected property name" }] }
+          : { errors: [] },
+      ),
+    }));
+
+    const setNode = makeNode({
+      id: "s1",
+      type: "set",
+      name: "Set",
+      parameters: { values: { greeting: "Hello" }, keepInput: true },
+    });
+
+    render(
+      <StepSettingsPanel
+        node={setNode}
+        allNodes={[setNode]}
+        editable={true}
+        onClose={vi.fn()}
+        onRename={vi.fn()}
+        onUpdateParameters={vi.fn()}
+        onFormErrorChange={onFormErrorChange}
+        validateExpressions={validateExpressions}
+      />,
+    );
+
+    const input = screen.getByLabelText("Value 1 value");
+    fireEvent.change(input, { target: { value: "Hi {{ $json. }}" } });
+
+    await waitFor(
+      () => {
+        expect(validateExpressions).toHaveBeenCalledWith(["Hi {{ $json. }}"]);
+        expect(screen.getByText("Expected property name")).toBeTruthy();
+        expect(onFormErrorChange).toHaveBeenLastCalledWith("s1", "Expected property name");
+      },
+      { timeout: 2_000 },
+    );
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    const describedBy = input.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy!)?.querySelector("mark")?.textContent).toBe(".");
+  });
 });

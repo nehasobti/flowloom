@@ -41,7 +41,8 @@ public final class WorkflowService {
     WorkflowGraph emptyGraph = new WorkflowGraph(List.of(), List.of());
     Workflow created =
         workflowRepository.create(new NewWorkflow(workspaceId, name, emptyGraph, userId));
-    return new WorkflowWithErrors(created, graphValidator.validate(created.graph()));
+    return new WorkflowWithErrors(
+        created, WorkflowValidation.validate(graphValidator, created.graph()));
   }
 
   public List<WorkflowSummary> list(UserId userId, WorkspaceId workspaceId) {
@@ -62,7 +63,8 @@ public final class WorkflowService {
         workflowRepository
             .find(workspaceId, workflowId)
             .orElseThrow(WorkflowNotFoundException::new);
-    return new WorkflowWithErrors(workflow, graphValidator.validate(workflow.graph()));
+    return new WorkflowWithErrors(
+        workflow, WorkflowValidation.validate(graphValidator, workflow.graph()));
   }
 
   public WorkflowWithErrors saveDraft(
@@ -84,7 +86,7 @@ public final class WorkflowService {
         workflowRepository.saveDraft(workspaceId, workflowId, name, graph, expectedRevision);
     return switch (result) {
       case SaveWorkflowResult.Saved(Workflow saved) ->
-          new WorkflowWithErrors(saved, graphValidator.validate(saved.graph()));
+          new WorkflowWithErrors(saved, WorkflowValidation.validate(graphValidator, saved.graph()));
       case SaveWorkflowResult.NotFound() -> throw new WorkflowNotFoundException();
       case SaveWorkflowResult.StaleRevision(long currentRevision) ->
           throw new WorkflowRevisionConflictException(currentRevision);

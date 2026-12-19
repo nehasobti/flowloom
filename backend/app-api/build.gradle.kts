@@ -7,6 +7,7 @@ dependencies {
   implementation(platform(libs.spring.boot.dependencies))
   implementation(project(":security"))
   implementation(project(":persistence"))
+  implementation(project(":expression"))
   implementation(libs.spring.boot.starter.webmvc)
   implementation(libs.spring.boot.starter.actuator)
   implementation(libs.spring.boot.starter.jdbc)

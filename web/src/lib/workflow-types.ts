@@ -32,6 +32,16 @@ export interface GraphErrorResponse {
   message: string;
 }
 
+export interface ExpressionSyntaxError {
+  start: number;
+  end: number;
+  message: string;
+}
+
+export interface ExpressionValidationItem {
+  errors: ExpressionSyntaxError[];
+}
+
 export interface WorkflowSummaryResponse {
   id: string;
   name: string;

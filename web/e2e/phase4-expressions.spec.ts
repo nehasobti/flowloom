@@ -177,13 +177,13 @@ test("Phase 4 expressions: resolve templates and typed expressions, fail on bad 
   await expect(stepDetails).toContainText('"Hi Dana"');
   await expect(stepDetails).toContainText("500");
 
-  // 4. Close run, break Set greeting to "{{ $json. }}", run -> fails at Set with values.greeting
+  // 4. Close run, break Set greeting with a runtime error "{{ 1 / 0 }}", run -> fails at Set with values.greeting
   await page.getByRole("button", { name: "Close run" }).click();
   await expect(page).not.toHaveURL(/\?run=/);
 
   await nodeByName(page, "Set").click();
   await expect(settingsPanel).toBeVisible();
-  await settingsPanel.getByLabel("Value 1 value").fill("{{ $json. }}");
+  await settingsPanel.getByLabel("Value 1 value").fill("{{ 1 / 0 }}");
   await expect(page.getByText("Saved")).toBeVisible({ timeout: 10_000 });
 
   await page.getByRole("button", { name: "Run", exact: true }).click();

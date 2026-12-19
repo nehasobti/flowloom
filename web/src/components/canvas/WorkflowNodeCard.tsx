@@ -42,7 +42,9 @@ export function WorkflowNodeCard({ id, data, selected }: NodeProps<FlowWorkflowN
   const errorDescId = useId();
 
   const hasErrors = data.errors.length > 0;
-  const errorTooltip = data.errors.map(formatGraphError).join("; ");
+  const errorTooltip = data.errors
+    .map((err) => formatGraphError(err, new Map([[id, data.label]])))
+    .join("; ");
   const isBranching = data.outputs.length > 1;
   const runState = data.runState;
   const isEditable = canEdit && !runState;

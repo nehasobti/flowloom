@@ -23,11 +23,23 @@ export function graphErrorText(code: string): string {
       return "A step can't connect to itself";
     case "DUPLICATE_EDGE":
       return "These steps are already connected";
+    case "EXPRESSION_INVALID":
+      return "Expression problem";
     default:
       return "This step has a problem";
   }
 }
 
-export function formatGraphError(error: Pick<GraphErrorResponse, "code">): string {
+export function formatGraphError(
+  error: Pick<GraphErrorResponse, "code"> & Partial<Pick<GraphErrorResponse, "nodeId" | "message">>,
+  nodeNames?: ReadonlyMap<string, string>,
+): string {
+  if (error.code === "EXPRESSION_INVALID") {
+    const stepName = (error.nodeId && nodeNames?.get(error.nodeId)) || "Step";
+    const detail = error.message?.trim();
+    return detail
+      ? `${stepName}: expression problem — ${detail}`
+      : `${stepName}: expression problem`;
+  }
   return graphErrorText(error.code);
 }
