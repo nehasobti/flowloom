@@ -922,6 +922,11 @@ export function WorkflowCanvasView({
     [handleDeleteNode, handleDuplicateNode, isEditable, triggerPresent],
   );
 
+  const nodeNames = useMemo(
+    () => new Map(draftGraph.nodes.map((node) => [node.id, node.name])),
+    [draftGraph.nodes],
+  );
+
   return (
     <div className={styles.canvasShell}>
       <CanvasTopBar
@@ -930,6 +935,7 @@ export function WorkflowCanvasView({
         workflowName={draftName}
         revision={revision}
         errors={draftErrors}
+        nodeNames={nodeNames}
         settingsProblems={settingsProblemsList}
         autosaveStatus={autosaveStatus}
         onRetrySave={() => {

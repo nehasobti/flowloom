@@ -8,6 +8,8 @@ import type {
   StartRunResponse,
 } from "@/lib/run-types";
 import type {
+  ExpressionSyntaxError,
+  ExpressionValidationItem,
   GraphErrorResponse,
   SaveWorkflowDraftInput,
   WorkflowEdge,
@@ -1328,6 +1330,67 @@ export async function createWebhook(
   }
   if (response.status === 404) {
     return { kind: "notFound" };
+  }
+  return { kind: "unavailable" };
+}
+
+function parseExpressionValidationResults(body: unknown): ExpressionValidationItem[] | null {
+  if (!isRecord(body) || !Array.isArray(body.results)) {
+    return null;
+  }
+  const results: ExpressionValidationItem[] = [];
+  for (const item of body.results) {
+    if (!isRecord(item) || !Array.isArray(item.errors)) {
+      return null;
+    }
+    const errors: ExpressionSyntaxError[] = [];
+    for (const err of item.errors) {
+      if (
+        !isRecord(err) ||
+        typeof err.start !== "number" ||
+        typeof err.end !== "number" ||
+        typeof err.message !== "string"
+      ) {
+        return null;
+      }
+      errors.push({ start: err.start, end: err.end, message: err.message });
+    }
+    results.push({ errors });
+  }
+  return results;
+}
+
+export async function validateExpressions(
+  accessToken: string,
+  texts: readonly string[],
+  fetchImpl: FetchLike = globalThis.fetch,
+  baseUrl: string = getApiBaseUrl(),
+): Promise<BackendResult<ExpressionValidationItem[]>> {
+  let response: Response;
+  try {
+    response = await fetchImpl(`${baseUrl}/api/v1/expressions/validate`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({ texts }),
+      cache: "no-store",
+    });
+  } catch {
+    return { kind: "unavailable" };
+  }
+
+  if (response.status === 200) {
+    const parsed = parseExpressionValidationResults(await readJsonSafely(response));
+    return parsed ? { kind: "ok", data: parsed } : { kind: "unavailable" };
+  }
+  if (response.status === 400) {
+    return { kind: "invalid" };
+  }
+  if (response.status === 401) {
+    return { kind: "unauthorized" };
   }
   return { kind: "unavailable" };
 }

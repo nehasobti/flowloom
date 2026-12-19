@@ -17,6 +17,7 @@ describe("graph-error-text", () => {
       ["TOO_LARGE", "Workflow exceeds the maximum size"],
       ["SELF_LOOP", "A step can't connect to itself"],
       ["DUPLICATE_EDGE", "These steps are already connected"],
+      ["EXPRESSION_INVALID", "Expression problem"],
       ["EDGE_UNKNOWN_SOURCE", "This step has a problem"],
       ["EDGE_UNKNOWN_TARGET", "This step has a problem"],
       ["EDGE_UNKNOWN_OUTPUT", "This step has a problem"],
@@ -31,5 +32,19 @@ describe("graph-error-text", () => {
     }
 
     expect(formatGraphError({ code: "UNREACHABLE_NODE" })).toBe("Not connected to the trigger");
+
+    const nodeNames = new Map([["11111111-1111-4111-8111-111111111111", "Format Greeting"]]);
+    const exprText = formatGraphError(
+      {
+        code: "EXPRESSION_INVALID",
+        nodeId: "11111111-1111-4111-8111-111111111111",
+        message: "values.greeting: Unexpected end of expression",
+      },
+      nodeNames,
+    );
+    expect(exprText).toBe(
+      "Format Greeting: expression problem — values.greeting: Unexpected end of expression",
+    );
+    expect(exprText).not.toMatch(UUID_PATTERN);
   });
 });

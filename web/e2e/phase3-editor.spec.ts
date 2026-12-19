@@ -201,6 +201,7 @@ test("Phase 3 editor: placement, auto-connect, handle-over-edge, no UUIDs, persi
     // 5. Handle-under-edge test: select Manual trigger (whose edge passes to Set) while connecting
     //    If false -> Set 3; handles remain above edges so the drag succeeds
     await nodeByName(page, "Manual trigger").click();
+    await expect(page.getByRole("complementary", { name: "Step settings" })).toBeVisible();
     await page.locator(".react-flow__controls-fitview").click();
     await connectHandles(
       page,

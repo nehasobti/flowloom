@@ -1,5 +1,6 @@
 package io.flowloom.api.error;
 
+import io.flowloom.api.expression.ExpressionValidationException;
 import io.flowloom.api.workflow.GraphErrorResponse;
 import io.flowloom.api.workflow.InvalidGraphPayloadException;
 import io.flowloom.api.workflow.PayloadTooLargeException;
@@ -56,6 +57,15 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
   @ExceptionHandler(WorkspaceValidationException.class)
   public ProblemDetail handleWorkspaceValidationFailure(WorkspaceValidationException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
+    problem.setTitle("Validation failed");
+    problem.setDetail("One or more fields are invalid");
+    problem.setProperty("errors", ex.violations());
+    return problem;
+  }
+
+  @ExceptionHandler(ExpressionValidationException.class)
+  public ProblemDetail handleExpressionValidationFailure(ExpressionValidationException ex) {
     ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
     problem.setTitle("Validation failed");
     problem.setDetail("One or more fields are invalid");

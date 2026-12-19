@@ -12,6 +12,7 @@ import io.flowloom.security.workflow.WorkflowForbiddenException;
 import io.flowloom.security.workflow.WorkflowId;
 import io.flowloom.security.workflow.WorkflowNotFoundException;
 import io.flowloom.security.workflow.WorkflowRepository;
+import io.flowloom.security.workflow.WorkflowValidation;
 import io.flowloom.security.workspace.Membership;
 import io.flowloom.security.workspace.Permission;
 import io.flowloom.security.workspace.WorkspaceId;
@@ -60,7 +61,7 @@ public final class RunService {
             .orElseThrow(WorkflowNotFoundException::new);
 
     WorkflowGraph graph = workflow.graph();
-    List<GraphError> errors = graphValidator.validate(graph);
+    List<GraphError> errors = WorkflowValidation.validate(graphValidator, graph);
     if (!errors.isEmpty()) {
       throw new RunInvalidWorkflowException(errors);
     }

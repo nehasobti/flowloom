@@ -30,7 +30,13 @@ import {
   type IfOperator,
   type ValueKind,
 } from "@/lib/canvas/step-settings";
+import {
+  useExpressionCheck,
+  useExpressionChecks,
+  type ValidateExpressionsFn,
+} from "@/lib/canvas/use-expression-check";
 import type { WorkflowNode } from "@/lib/workflow-types";
+import { ExpressionErrorHint } from "./ExpressionErrorHint";
 import styles from "./WorkflowCanvas.module.css";
 
 interface SetValueRow {
@@ -65,6 +71,7 @@ export interface StepSettingsPanelProps {
     workflowId: string,
     nodeId: string,
   ) => Promise<CreateWebhookActionResult>;
+  validateExpressions?: ValidateExpressionsFn;
 }
 
 function ExpressionBadge() {
@@ -120,13 +127,16 @@ function SetSettingsFields({
   editable,
   onUpdateParameters,
   onLocalErrorChange,
+  validateExpressions,
 }: {
   node: WorkflowNode;
   editable: boolean;
   onUpdateParameters: (nodeId: string, parameters: Record<string, unknown>) => void;
   onLocalErrorChange: (firstError: string | null) => void;
+  validateExpressions?: ValidateExpressionsFn;
 }) {
   const keepInputId = useId();
+  const baseHintId = useId();
   const [rows, setRows] = useState<SetValueRow[]>(() => initialSetRows(node.parameters));
   const [nextRowId, setNextRowId] = useState<number>(() => rows.length + 1);
   const [keepInput, setKeepInput] = useState<boolean>(() =>
@@ -180,6 +190,17 @@ function SetSettingsFields({
     return errors;
   }, [rows]);
 
+  const expressionEntries = useMemo(
+    () =>
+      rows
+        .filter((row) => row.kind !== "boolean")
+        .map((row) => ({ id: String(row.rowId), text: row.rawValue })),
+    [rows],
+  );
+  const expressionErrors = useExpressionChecks(expressionEntries, {
+    validate: validateExpressions,
+  });
+
   const firstLocalError = useMemo(() => {
     for (const entry of rowErrors.values()) {
       if (entry.key) {
@@ -189,8 +210,11 @@ function SetSettingsFields({
         return entry.value;
       }
     }
+    for (const err of expressionErrors.values()) {
+      return err.message;
+    }
     return null;
-  }, [rowErrors]);
+  }, [expressionErrors, rowErrors]);
 
   useEffect(() => {
     onLocalErrorChange(firstLocalError);
@@ -231,6 +255,10 @@ function SetSettingsFields({
           <div className={styles.settingsRowList}>
             {rows.map((row, idx) => {
               const err = rowErrors.get(row.rowId);
+              const exprErr =
+                row.kind !== "boolean" ? (expressionErrors.get(String(row.rowId)) ?? null) : null;
+              const exprHintId = `${baseHintId}-row-${row.rowId}`;
+              const showExprHint = Boolean(exprErr && !err?.value);
               return (
                 <div key={row.rowId} className={styles.settingsValueCard}>
                   <div className={styles.settingsValueRowTop}>
@@ -315,6 +343,8 @@ function SetSettingsFields({
                         className={styles.settingsInput}
                         placeholder={row.kind === "number" ? "0" : "Value"}
                         aria-label={`Value ${idx + 1} value`}
+                        aria-invalid={Boolean(err?.value || exprErr) || undefined}
+                        aria-describedby={showExprHint ? exprHintId : undefined}
                         value={row.rawValue}
                         disabled={!editable}
                         onChange={(event) => {
@@ -337,6 +367,9 @@ function SetSettingsFields({
                     <p className={styles.settingsFieldError} role="alert">
                       {err.value}
                     </p>
+                  ) : null}
+                  {showExprHint && exprErr ? (
+                    <ExpressionErrorHint id={exprHintId} text={row.rawValue} error={exprErr} />
                   ) : null}
                 </div>
               );
@@ -368,16 +401,19 @@ function IfSettingsFields({
   editable,
   onUpdateParameters,
   onLocalErrorChange,
+  validateExpressions,
 }: {
   node: WorkflowNode;
   editable: boolean;
   onUpdateParameters: (nodeId: string, parameters: Record<string, unknown>) => void;
   onLocalErrorChange: (firstError: string | null) => void;
+  validateExpressions?: ValidateExpressionsFn;
 }) {
   const pathId = useId();
   const operatorId = useId();
   const valueTypeId = useId();
   const valueId = useId();
+  const valueExprHintId = useId();
 
   const [path, setPath] = useState<string>(() =>
     typeof node.parameters.path === "string" ? node.parameters.path : "",
@@ -429,10 +465,16 @@ function IfSettingsFields({
   const typedCheck = needsValue ? parseTypedValue(rawValue, valueKind) : { ok: true as const };
   const localError = !typedCheck.ok ? typedCheck.error : null;
   const valueError = localError ?? paramErrors.value;
+  const exprError = useExpressionCheck(rawValue, {
+    enabled: needsValue && valueKind !== "boolean",
+    validate: validateExpressions,
+  });
+  const showExprHint = Boolean(exprError && !valueError);
+  const combinedLocalError = localError ?? exprError?.message ?? null;
 
   useEffect(() => {
-    onLocalErrorChange(localError);
-  }, [localError, onLocalErrorChange]);
+    onLocalErrorChange(combinedLocalError);
+  }, [combinedLocalError, onLocalErrorChange]);
 
   return (
     <div className={styles.settingsFields}>
@@ -539,6 +581,8 @@ function IfSettingsFields({
               type="text"
               className={styles.settingsInput}
               placeholder={valueKind === "number" ? "0" : "Value"}
+              aria-invalid={Boolean(valueError || exprError) || undefined}
+              aria-describedby={showExprHint ? valueExprHintId : undefined}
               value={rawValue}
               disabled={!editable}
               onChange={(event) => {
@@ -552,6 +596,9 @@ function IfSettingsFields({
             <p className={styles.settingsFieldError} role="alert">
               {valueError}
             </p>
+          ) : null}
+          {showExprHint && exprError ? (
+            <ExpressionErrorHint id={valueExprHintId} text={rawValue} error={exprError} />
           ) : null}
         </div>
       ) : null}
@@ -588,17 +635,20 @@ function HttpSettingsFields({
   editable,
   onUpdateParameters,
   onLocalErrorChange,
+  validateExpressions,
 }: {
   node: WorkflowNode;
   editable: boolean;
   onUpdateParameters: (nodeId: string, parameters: Record<string, unknown>) => void;
   onLocalErrorChange: (firstError: string | null) => void;
+  validateExpressions?: ValidateExpressionsFn;
 }) {
   const methodId = useId();
   const urlId = useId();
   const bodyId = useId();
   const timeoutId = useId();
   const redirectsId = useId();
+  const baseHintId = useId();
 
   const [method, setMethod] = useState<HttpMethod>(() => {
     const raw =
@@ -651,7 +701,35 @@ function HttpSettingsFields({
     [queryRows],
   );
 
-  const firstLocalError = headerRowError ?? queryRowError ?? bodyError ?? timeoutError;
+  const supportsBody = httpMethodSupportsBody(method);
+
+  const httpExpressionEntries = useMemo(() => {
+    const entries: Array<{ id: string; text: string }> = [{ id: "url", text: url }];
+    for (const row of headers) {
+      entries.push({ id: `h:${row.rowId}`, text: row.value });
+    }
+    for (const row of queryRows) {
+      entries.push({ id: `q:${row.rowId}`, text: row.value });
+    }
+    if (supportsBody) {
+      entries.push({ id: "body", text: bodyText });
+    }
+    return entries;
+  }, [bodyText, headers, queryRows, supportsBody, url]);
+
+  const httpExpressionErrors = useExpressionChecks(httpExpressionEntries, {
+    validate: validateExpressions,
+  });
+
+  const firstExprError = useMemo(() => {
+    for (const err of httpExpressionErrors.values()) {
+      return err.message;
+    }
+    return null;
+  }, [httpExpressionErrors]);
+
+  const firstLocalError =
+    headerRowError ?? queryRowError ?? bodyError ?? timeoutError ?? firstExprError;
 
   useEffect(() => {
     onLocalErrorChange(firstLocalError);
@@ -745,7 +823,12 @@ function HttpSettingsFields({
   };
 
   const paramErrors = validateStepSettings("httpRequest", node.parameters);
-  const supportsBody = httpMethodSupportsBody(method);
+  const urlExprError = httpExpressionErrors.get("url") ?? null;
+  const showUrlExprHint = Boolean(urlExprError && !paramErrors.url);
+  const urlExprHintId = `${baseHintId}-url`;
+  const bodyExprError = supportsBody ? (httpExpressionErrors.get("body") ?? null) : null;
+  const showBodyExprHint = Boolean(bodyExprError && !bodyError);
+  const bodyExprHintId = `${baseHintId}-body`;
 
   return (
     <div className={styles.settingsFields}>
@@ -792,6 +875,8 @@ function HttpSettingsFields({
           type="text"
           className={styles.settingsInput}
           placeholder="https://api.example.com/items"
+          aria-invalid={Boolean(paramErrors.url || urlExprError) || undefined}
+          aria-describedby={showUrlExprHint ? urlExprHintId : undefined}
           value={url}
           disabled={!editable}
           onChange={(event) => {
@@ -812,6 +897,9 @@ function HttpSettingsFields({
           <p className={styles.settingsFieldError} role="alert">
             {paramErrors.url}
           </p>
+        ) : null}
+        {showUrlExprHint && urlExprError ? (
+          <ExpressionErrorHint id={urlExprHintId} text={url} error={urlExprError} />
         ) : null}
       </div>
 
@@ -844,79 +932,90 @@ function HttpSettingsFields({
             </button>
           ) : null}
         </div>
-        {headers.map((row, idx) => (
-          <div key={row.rowId} className={styles.settingsKvRow}>
-            <input
-              type="text"
-              className={styles.settingsInput}
-              placeholder="Name"
-              aria-label={`Header ${idx + 1} name`}
-              value={row.key}
-              disabled={!editable}
-              onChange={(event) => {
-                const updated = headers.map((r) =>
-                  r.rowId === row.rowId ? { ...r, key: event.target.value } : r,
-                );
-                setHeaders(updated);
-                commit({
-                  method,
-                  url,
-                  headers: updated,
-                  queryRows,
-                  bodyText,
-                  timeoutText,
-                  followRedirects,
-                });
-              }}
-            />
-            <input
-              type="text"
-              className={styles.settingsInput}
-              placeholder="Value"
-              aria-label={`Header ${idx + 1} value`}
-              value={row.value}
-              disabled={!editable}
-              onChange={(event) => {
-                const updated = headers.map((r) =>
-                  r.rowId === row.rowId ? { ...r, value: event.target.value } : r,
-                );
-                setHeaders(updated);
-                commit({
-                  method,
-                  url,
-                  headers: updated,
-                  queryRows,
-                  bodyText,
-                  timeoutText,
-                  followRedirects,
-                });
-              }}
-            />
-            {editable ? (
-              <button
-                type="button"
-                className={styles.settingsRemoveButton}
-                aria-label={`Remove header ${idx + 1}`}
-                title="Remove"
-                onClick={() => {
-                  const updated = headers.filter((r) => r.rowId !== row.rowId);
-                  setHeaders(updated);
-                  commit({
-                    method,
-                    url,
-                    headers: updated,
-                    queryRows,
-                    bodyText,
-                    timeoutText,
-                    followRedirects,
-                  });
-                }}
-              >
-                ✕
-              </button>
-            ) : null}
-          </div>
-        ))}
+        {headers.map((row, idx) => {
+          const hExprErr = httpExpressionErrors.get(`h:${row.rowId}`) ?? null;
+          const hHintId = `${baseHintId}-h-${row.rowId}`;
+          return (
+            <div key={row.rowId} className={styles.settingsFieldGroup}>
+              <div className={styles.settingsKvRow}>
+                <input
+                  type="text"
+                  className={styles.settingsInput}
+                  placeholder="Name"
+                  aria-label={`Header ${idx + 1} name`}
+                  value={row.key}
+                  disabled={!editable}
+                  onChange={(event) => {
+                    const updated = headers.map((r) =>
+                      r.rowId === row.rowId ? { ...r, key: event.target.value } : r,
+                    );
+                    setHeaders(updated);
+                    commit({
+                      method,
+                      url,
+                      headers: updated,
+                      queryRows,
+                      bodyText,
+                      timeoutText,
+                      followRedirects,
+                    });
+                  }}
+                />
+                <input
+                  type="text"
+                  className={styles.settingsInput}
+                  placeholder="Value"
+                  aria-label={`Header ${idx + 1} value`}
+                  aria-invalid={Boolean(hExprErr) || undefined}
+                  aria-describedby={hExprErr ? hHintId : undefined}
+                  value={row.value}
+                  disabled={!editable}
+                  onChange={(event) => {
+                    const updated = headers.map((r) =>
+                      r.rowId === row.rowId ? { ...r, value: event.target.value } : r,
+                    );
+                    setHeaders(updated);
+                    commit({
+                      method,
+                      url,
+                      headers: updated,
+                      queryRows,
+                      bodyText,
+                      timeoutText,
+                      followRedirects,
+                    });
+                  }}
+                />
+                {editable ? (
+                  <button
+                    type="button"
+                    className={styles.settingsRemoveButton}
+                    aria-label={`Remove header ${idx + 1}`}
+                    title="Remove"
+                    onClick={() => {
+                      const updated = headers.filter((r) => r.rowId !== row.rowId);
+                      setHeaders(updated);
+                      commit({
+                        method,
+                        url,
+                        headers: updated,
+                        queryRows,
+                        bodyText,
+                        timeoutText,
+                        followRedirects,
+                      });
+                    }}
+                  >
+                    ✕
+                  </button>
+                ) : null}
+              </div>
+              {hExprErr ? (
+                <ExpressionErrorHint id={hHintId} text={row.value} error={hExprErr} />
+              ) : null}
+            </div>
+          );
+        })}
         {(headerRowError ?? paramErrors.headers) ? (
           <p className={styles.settingsFieldError} role="alert">
             {headerRowError ?? paramErrors.headers}
@@ -953,79 +1052,90 @@ function HttpSettingsFields({
             </button>
           ) : null}
         </div>
-        {queryRows.map((row, idx) => (
-          <div key={row.rowId} className={styles.settingsKvRow}>
-            <input
-              type="text"
-              className={styles.settingsInput}
-              placeholder="Name"
-              aria-label={`Query ${idx + 1} name`}
-              value={row.key}
-              disabled={!editable}
-              onChange={(event) => {
-                const updated = queryRows.map((r) =>
-                  r.rowId === row.rowId ? { ...r, key: event.target.value } : r,
-                );
-                setQueryRows(updated);
-                commit({
-                  method,
-                  url,
-                  headers,
-                  queryRows: updated,
-                  bodyText,
-                  timeoutText,
-                  followRedirects,
-                });
-              }}
-            />
-            <input
-              type="text"
-              className={styles.settingsInput}
-              placeholder="Value"
-              aria-label={`Query ${idx + 1} value`}
-              value={row.value}
-              disabled={!editable}
-              onChange={(event) => {
-                const updated = queryRows.map((r) =>
-                  r.rowId === row.rowId ? { ...r, value: event.target.value } : r,
-                );
-                setQueryRows(updated);
-                commit({
-                  method,
-                  url,
-                  headers,
-                  queryRows: updated,
-                  bodyText,
-                  timeoutText,
-                  followRedirects,
-                });
-              }}
-            />
-            {editable ? (
-              <button
-                type="button"
-                className={styles.settingsRemoveButton}
-                aria-label={`Remove query ${idx + 1}`}
-                title="Remove"
-                onClick={() => {
-                  const updated = queryRows.filter((r) => r.rowId !== row.rowId);
-                  setQueryRows(updated);
-                  commit({
-                    method,
-                    url,
-                    headers,
-                    queryRows: updated,
-                    bodyText,
-                    timeoutText,
-                    followRedirects,
-                  });
-                }}
-              >
-                ✕
-              </button>
-            ) : null}
-          </div>
-        ))}
+        {queryRows.map((row, idx) => {
+          const qExprErr = httpExpressionErrors.get(`q:${row.rowId}`) ?? null;
+          const qHintId = `${baseHintId}-q-${row.rowId}`;
+          return (
+            <div key={row.rowId} className={styles.settingsFieldGroup}>
+              <div className={styles.settingsKvRow}>
+                <input
+                  type="text"
+                  className={styles.settingsInput}
+                  placeholder="Name"
+                  aria-label={`Query ${idx + 1} name`}
+                  value={row.key}
+                  disabled={!editable}
+                  onChange={(event) => {
+                    const updated = queryRows.map((r) =>
+                      r.rowId === row.rowId ? { ...r, key: event.target.value } : r,
+                    );
+                    setQueryRows(updated);
+                    commit({
+                      method,
+                      url,
+                      headers,
+                      queryRows: updated,
+                      bodyText,
+                      timeoutText,
+                      followRedirects,
+                    });
+                  }}
+                />
+                <input
+                  type="text"
+                  className={styles.settingsInput}
+                  placeholder="Value"
+                  aria-label={`Query ${idx + 1} value`}
+                  aria-invalid={Boolean(qExprErr) || undefined}
+                  aria-describedby={qExprErr ? qHintId : undefined}
+                  value={row.value}
+                  disabled={!editable}
+                  onChange={(event) => {
+                    const updated = queryRows.map((r) =>
+                      r.rowId === row.rowId ? { ...r, value: event.target.value } : r,
+                    );
+                    setQueryRows(updated);
+                    commit({
+                      method,
+                      url,
+                      headers,
+                      queryRows: updated,
+                      bodyText,
+                      timeoutText,
+                      followRedirects,
+                    });
+                  }}
+                />
+                {editable ? (
+                  <button
+                    type="button"
+                    className={styles.settingsRemoveButton}
+                    aria-label={`Remove query ${idx + 1}`}
+                    title="Remove"
+                    onClick={() => {
+                      const updated = queryRows.filter((r) => r.rowId !== row.rowId);
+                      setQueryRows(updated);
+                      commit({
+                        method,
+                        url,
+                        headers,
+                        queryRows: updated,
+                        bodyText,
+                        timeoutText,
+                        followRedirects,
+                      });
+                    }}
+                  >
+                    ✕
+                  </button>
+                ) : null}
+              </div>
+              {qExprErr ? (
+                <ExpressionErrorHint id={qHintId} text={row.value} error={qExprErr} />
+              ) : null}
+            </div>
+          );
+        })}
         {(queryRowError ?? paramErrors.query) ? (
           <p className={styles.settingsFieldError} role="alert">
             {queryRowError ?? paramErrors.query}
@@ -1047,6 +1157,8 @@ function HttpSettingsFields({
             rows={4}
             spellCheck={false}
             placeholder='{"key": "value"}'
+            aria-invalid={Boolean(bodyError || bodyExprError) || undefined}
+            aria-describedby={showBodyExprHint ? bodyExprHintId : undefined}
             value={bodyText}
             disabled={!editable}
             onChange={(event) => {
@@ -1067,6 +1179,9 @@ function HttpSettingsFields({
             <p className={styles.settingsFieldError} role="alert">
               {bodyError}
             </p>
+          ) : null}
+          {showBodyExprHint && bodyExprError ? (
+            <ExpressionErrorHint id={bodyExprHintId} text={bodyText} error={bodyExprError} />
           ) : null}
         </div>
       ) : null}
@@ -1392,6 +1507,7 @@ function StepSettingsForm({
   onUnauthorized,
   loadWebhooks,
   createWebhook,
+  validateExpressions,
 }: StepSettingsPanelProps) {
   const nameId = useId();
   const [nameInput, setNameInput] = useState<string>(node.name);
@@ -1500,6 +1616,7 @@ function StepSettingsForm({
           editable={editable}
           onUpdateParameters={onUpdateParameters}
           onLocalErrorChange={setChildError}
+          validateExpressions={validateExpressions}
         />
       ) : null}
 
@@ -1509,6 +1626,7 @@ function StepSettingsForm({
           editable={editable}
           onUpdateParameters={onUpdateParameters}
           onLocalErrorChange={setChildError}
+          validateExpressions={validateExpressions}
         />
       ) : null}
 
@@ -1518,6 +1636,7 @@ function StepSettingsForm({
           editable={editable}
           onUpdateParameters={onUpdateParameters}
           onLocalErrorChange={setChildError}
+          validateExpressions={validateExpressions}
         />
       ) : null}
 

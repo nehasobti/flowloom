@@ -57,6 +57,8 @@ Shown-once webhook addresses, `FLOWLOOM_PUBLIC_API_URL`, and webhook test runs a
 
 Runtime expression resolution in worker node parameters, available roots, and editor expression checks are documented in [ADR 0025](docs/adr/0025-expressions-in-node-parameters.md).
 
+Live expression syntax checks (`POST /api/v1/expressions/validate`), save/run-time `EXPRESSION_INVALID` validation, and editor underlines are documented in [ADR 0026](docs/adr/0026-expression-syntax-checks.md).
+
 ## Delivery order
 
 2026-12-18: the build order changed to product screens first. Every task from now on must change something visible in the app; the editor's first slice (workflows page, canvas, run button and results, step editing, settings forms) comes next, and the rest of the expression work (type checker, validation endpoint, expressions in node fields) follows it. Reason: after 20 tasks the app showed only sign-up, workspaces and invites, although workflows could already run through the API.

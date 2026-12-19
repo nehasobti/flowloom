@@ -1630,3 +1630,46 @@
   line-height: 1;
   flex-shrink: 0;
 }
+
+.expressionErrorHint {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-danger);
+  background-color: var(--color-bg);
+  font-size: var(--text-xs);
+}
+
+.expressionErrorSnippet {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--color-text);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.expressionErrorMark {
+  background-color: transparent;
+  color: var(--color-danger);
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-color: var(--color-danger);
+  text-underline-offset: 2px;
+}
+
+.expressionErrorCaret {
+  display: inline-block;
+  width: 2px;
+  height: 0.9em;
+  vertical-align: text-bottom;
+  background-color: var(--color-danger);
+  margin: 0 1px;
+}
+
+.expressionErrorMessage {
+  color: var(--color-danger);
+  line-height: 1.35;
+}

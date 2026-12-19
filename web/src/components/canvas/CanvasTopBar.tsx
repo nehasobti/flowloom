@@ -30,6 +30,7 @@ export interface CanvasTopBarProps {
   workflowName: string;
   revision: number;
   errors: GraphErrorResponse[];
+  nodeNames?: ReadonlyMap<string, string>;
   settingsProblems?: NodeSettingsProblem[];
   autosaveStatus?: AutosaveStatus;
   onRetrySave?: () => void;
@@ -57,6 +58,7 @@ export function CanvasTopBar({
   workflowName,
   revision,
   errors,
+  nodeNames,
   settingsProblems = [],
   autosaveStatus = "idle",
   onRetrySave,
@@ -195,7 +197,7 @@ export function CanvasTopBar({
                 <div className={styles.problemsPopoverTitle}>Problems ({errorCount})</div>
                 <ul className={styles.problemsPopoverList}>
                   {errors.map((err, idx) => {
-                    const message = formatGraphError(err);
+                    const message = formatGraphError(err, nodeNames);
                     const clickable = err.nodeId !== null && Boolean(onSelectErrorNode);
                     return (
                       <li key={`${err.code}-${err.nodeId ?? "graph"}-${idx}`}>
