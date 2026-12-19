@@ -2,11 +2,14 @@
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { createWorkflow, saveWorkflowDraft } from "@/lib/server/backend";
+import { createWorkflow, listWorkspaces, saveWorkflowDraft } from "@/lib/server/backend";
 import { ACCESS_TOKEN_COOKIE } from "@/lib/server/session-cookies";
 import {
   EXAMPLE_LEAD_ROUTING_GRAPH,
+  isUuid,
   type CreateWorkflowActionState,
+  type SaveWorkflowDraftInput,
+  type WorkflowResponse,
   type WorkflowTemplateChoice,
 } from "@/lib/workflow-types";
 
@@ -100,4 +103,54 @@ export async function createWorkflowAction(
   }
 
   redirect(`/w/${encodeURIComponent(workspaceSlug)}/workflows/${created.data.id}`);
+}
+
+export type SaveWorkflowDraftActionResult =
+  | { ok: true; workflow: WorkflowResponse }
+  | { ok: false; kind: "conflict" | "invalid" | "unavailable" | "forbidden" | "unauthorized" };
+
+export async function saveWorkflowDraftAction(
+  workspaceSlug: string,
+  workflowId: string,
+  input: SaveWorkflowDraftInput,
+): Promise<SaveWorkflowDraftActionResult> {
+  if (!isUuid(workflowId)) {
+    return { ok: false, kind: "invalid" };
+  }
+
+  const accessToken = (await cookies()).get(ACCESS_TOKEN_COOKIE)?.value;
+  if (!accessToken) {
+    return { ok: false, kind: "unauthorized" };
+  }
+
+  const workspacesResult = await listWorkspaces(accessToken);
+  if (workspacesResult.kind === "unauthorized") {
+    return { ok: false, kind: "unauthorized" };
+  }
+  if (workspacesResult.kind !== "ok") {
+    return { ok: false, kind: "unavailable" };
+  }
+
+  const workspace = workspacesResult.data.find((w) => w.slug === workspaceSlug);
+  if (!workspace) {
+    return { ok: false, kind: "forbidden" };
+  }
+
+  const saved = await saveWorkflowDraft(accessToken, workspace.id, workflowId, input);
+  if (saved.kind === "ok") {
+    return { ok: true, workflow: saved.data };
+  }
+  if (saved.kind === "unauthorized") {
+    return { ok: false, kind: "unauthorized" };
+  }
+  if (saved.kind === "conflict") {
+    return { ok: false, kind: "conflict" };
+  }
+  if (saved.kind === "forbidden") {
+    return { ok: false, kind: "forbidden" };
+  }
+  if (saved.kind === "fieldErrors" || saved.kind === "invalid") {
+    return { ok: false, kind: "invalid" };
+  }
+  return { ok: false, kind: "unavailable" };
 }

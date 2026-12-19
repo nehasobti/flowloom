@@ -1,7 +1,10 @@
 "use client";
 
-import { Handle, Position, type NodeProps } from "@xyflow/react";
+import { Handle, NodeToolbar, Position, type NodeProps } from "@xyflow/react";
+import { useId } from "react";
+import { formatGraphError } from "@/lib/canvas/graph-error-text";
 import type { FlowWorkflowNode, NodeRunVisualStatus } from "@/lib/canvas/graph-to-flow";
+import { useCanvasEditorActions } from "./CanvasEditorContext";
 import styles from "./WorkflowCanvas.module.css";
 
 const ACCENT_CLASS: Record<FlowWorkflowNode["data"]["nodeType"], string> = {
@@ -34,11 +37,16 @@ const RUN_BADGE_ICON: Record<Exclude<NodeRunVisualStatus, "not_run">, string> = 
   failed: "✕",
 };
 
-export function WorkflowNodeCard({ data }: NodeProps<FlowWorkflowNode>) {
+export function WorkflowNodeCard({ id, data, selected }: NodeProps<FlowWorkflowNode>) {
+  const { canEdit, hasTrigger, onDuplicateNode, onDeleteNode } = useCanvasEditorActions();
+  const errorDescId = useId();
+
   const hasErrors = data.errors.length > 0;
-  const errorTooltip = data.errors.map((err) => err.message).join("; ");
+  const errorTooltip = data.errors.map(formatGraphError).join("; ");
   const isBranching = data.outputs.length > 1;
   const runState = data.runState;
+  const isEditable = canEdit && !runState;
+  const canDuplicate = isEditable && !(data.isTrigger && hasTrigger);
 
   const cardClasses = [styles.nodeCard];
   if (runState) {
@@ -46,8 +54,13 @@ export function WorkflowNodeCard({ data }: NodeProps<FlowWorkflowNode>) {
     if (runState.selected) {
       cardClasses.push(styles.nodeCardSelected ?? "");
     }
-  } else if (hasErrors) {
-    cardClasses.push(styles.nodeCardError ?? "");
+  } else {
+    if (hasErrors) {
+      cardClasses.push(styles.nodeCardError ?? "");
+    }
+    if (selected) {
+      cardClasses.push(styles.nodeCardSelected ?? "");
+    }
   }
 
   return (
@@ -55,16 +68,50 @@ export function WorkflowNodeCard({ data }: NodeProps<FlowWorkflowNode>) {
       className={cardClasses.filter(Boolean).join(" ")}
       data-node-type={data.nodeType}
       data-run-status={runState?.status}
+      aria-describedby={!runState && hasErrors ? errorDescId : undefined}
       title={
-        runState?.status === "failed" && runState.errorMessage ? runState.errorMessage : undefined
+        runState?.status === "failed" && runState.errorMessage
+          ? runState.errorMessage
+          : !runState && hasErrors
+            ? errorTooltip
+            : undefined
       }
     >
+      {isEditable ? (
+        <NodeToolbar isVisible={selected} position={Position.Top} offset={8}>
+          <div className={styles.nodeToolbar} role="toolbar" aria-label={`${data.label} actions`}>
+            {canDuplicate ? (
+              <button
+                type="button"
+                className={styles.nodeToolbarButton}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onDuplicateNode(id);
+                }}
+              >
+                Duplicate
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className={`${styles.nodeToolbarButton} ${styles.nodeToolbarDanger}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onDeleteNode(id);
+              }}
+            >
+              Delete
+            </button>
+          </div>
+        </NodeToolbar>
+      ) : null}
+
       {!data.isTrigger ? (
         <Handle
           type="target"
           position={Position.Left}
           id="in"
-          isConnectable={false}
+          isConnectable={isEditable}
           className={styles.handle}
         />
       ) : null}
@@ -94,13 +141,18 @@ export function WorkflowNodeCard({ data }: NodeProps<FlowWorkflowNode>) {
             {RUN_BADGE_ICON[runState.status]}
           </span>
         ) : !runState && hasErrors ? (
-          <span
-            className={styles.errorBadge}
-            title={errorTooltip}
-            aria-label={`${data.errors.length} error${data.errors.length === 1 ? "" : "s"}: ${errorTooltip}`}
-          >
-            !
-          </span>
+          <>
+            <span
+              className={styles.errorBadge}
+              title={errorTooltip}
+              aria-label={`${data.errors.length} error${data.errors.length === 1 ? "" : "s"}: ${errorTooltip}`}
+            >
+              !
+            </span>
+            <span id={errorDescId} className={styles.srOnly}>
+              {errorTooltip}
+            </span>
+          </>
         ) : null}
       </div>
 
@@ -113,7 +165,7 @@ export function WorkflowNodeCard({ data }: NodeProps<FlowWorkflowNode>) {
                 type="source"
                 position={Position.Right}
                 id={port}
-                isConnectable={false}
+                isConnectable={isEditable}
                 className={styles.handle}
                 style={{ top: idx === 0 ? "62%" : "86%" }}
               />
@@ -127,7 +179,7 @@ export function WorkflowNodeCard({ data }: NodeProps<FlowWorkflowNode>) {
             type="source"
             position={Position.Right}
             id={port}
-            isConnectable={false}
+            isConnectable={isEditable}
             className={styles.handle}
           />
         ))
