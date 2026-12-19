@@ -51,6 +51,8 @@ Canvas run trigger, polling run view, JSON tree truncation limits, and worker re
 
 Interactive canvas editing, connection rules, and sequential draft autosave are documented in [ADR 0022](docs/adr/0022-canvas-editing.md).
 
+Hand-built step settings forms, client-side parameter validation, and "Needs setup" gating are documented in [ADR 0023](docs/adr/0023-step-settings-panel.md).
+
 ## Delivery order
 
 2026-12-18: the build order changed to product screens first. Every task from now on must change something visible in the app; the editor's first slice (workflows page, canvas, run button and results, step editing, settings forms) comes next, and the rest of the expression work (type checker, validation endpoint, expressions in node fields) follows it. Reason: after 20 tasks the app showed only sign-up, workspaces and invites, although workflows could already run through the API.

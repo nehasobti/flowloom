@@ -163,13 +163,17 @@ test("Phase 3 editor: placement, auto-connect, handle-over-edge, no UUIDs, persi
     await expect(page.locator(".react-flow__node")).toHaveCount(5);
     await expect(page.locator(".react-flow__edge")).toHaveCount(2);
 
-    // Fit view so all 5 nodes are visible and verify ZERO overlapping node boxes
+    // Close settings panel so the full canvas is visible, fit view, and verify ZERO overlapping node boxes
+    const settingsPanel = page.getByRole("complementary", { name: "Step settings" });
+    if (await settingsPanel.isVisible()) {
+      await settingsPanel.getByRole("button", { name: "Close step settings" }).click();
+    }
     await page.locator(".react-flow__controls-fitview").click();
     await assertNoOverlappingNodes(page, 5);
 
-    // Wait for autosave to return backend errors ("2 problems" for Set 2 & Set 3)
+    // Wait for autosave to return backend errors (2 unreachable + 4 needing setup = 6 problems)
     // and check problems list & canvas tooltips contain NO UUIDs
-    const problemsChip = page.getByRole("button", { name: "2 problems" });
+    const problemsChip = page.getByRole("button", { name: "6 problems" });
     await expect(problemsChip).toBeVisible({ timeout: 10_000 });
     await problemsChip.click();
     const problemsPopover = page.getByRole("dialog", { name: "Workflow problems" });
@@ -197,6 +201,7 @@ test("Phase 3 editor: placement, auto-connect, handle-over-edge, no UUIDs, persi
     // 5. Handle-under-edge test: select Manual trigger (whose edge passes to Set) while connecting
     //    If false -> Set 3; handles remain above edges so the drag succeeds
     await nodeByName(page, "Manual trigger").click();
+    await page.locator(".react-flow__controls-fitview").click();
     await connectHandles(
       page,
       nodeByName(page, "If").locator('.react-flow__handle[data-handleid="false"]'),
@@ -220,7 +225,6 @@ test("Phase 3 editor: placement, auto-connect, handle-over-edge, no UUIDs, persi
     await page.reload();
     await expect(page.locator(".react-flow__node")).toHaveCount(5);
     await expect(page.locator(".react-flow__edge")).toHaveCount(4);
-    await expect(page.getByRole("status")).toHaveText("Ready");
 
     // 8. Drag Set 2 down, wait for Saved, reload, and verify new position persisted
     const beforeDragBox = await nodeByName(page, "Set 2").boundingBox();
@@ -242,13 +246,28 @@ test("Phase 3 editor: placement, auto-connect, handle-over-edge, no UUIDs, persi
     await expect(page.getByText("Saved", { exact: true })).toBeVisible({ timeout: 10_000 });
     await expect(page.getByRole("status")).toContainText("problem");
 
-    // Reconnect Manual trigger -> If so workflow is valid again and can run
+    // Reconnect Manual trigger -> If and fill minimal step settings so workflow is Ready and can run
     await connectHandles(
       page,
       nodeByName(page, "Manual trigger").locator('.react-flow__handle[data-handleid="main"]'),
       nodeByName(page, "If").locator('.react-flow__handle[data-handleid="in"]'),
     );
     await expect(page.locator(".react-flow__edge")).toHaveCount(3);
+
+    await nodeByName(page, "If").click();
+    await settingsPanel.getByLabel("Field").fill("amount");
+    await settingsPanel.getByLabel("Condition").selectOption("exists");
+
+    await nodeByName(page, "Set 2").click();
+    await settingsPanel.getByRole("button", { name: "+ Add value" }).click();
+    await settingsPanel.getByLabel("Value 1 key").fill("branch");
+    await settingsPanel.getByLabel("Value 1 value").fill("true");
+
+    await nodeByName(page, "Set 3").click();
+    await settingsPanel.getByRole("button", { name: "+ Add value" }).click();
+    await settingsPanel.getByLabel("Value 1 key").fill("branch");
+    await settingsPanel.getByLabel("Value 1 value").fill("false");
+
     await expect(page.getByRole("status")).toHaveText("Ready", { timeout: 10_000 });
 
     // 10. Run with {"amount": 5} -> run view opens and reaches a final state
