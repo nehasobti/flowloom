@@ -1206,3 +1206,128 @@ export async function getRun(
   }
   return { kind: "unavailable" };
 }
+
+export interface WebhookEndpointSummary {
+  nodeId: string;
+  createdAt: string;
+}
+
+export interface CreatedWebhookData {
+  nodeId: string;
+  url: string;
+}
+
+function parseWebhookSummary(body: unknown): WebhookEndpointSummary | null {
+  if (!isRecord(body) || typeof body.nodeId !== "string" || typeof body.createdAt !== "string") {
+    return null;
+  }
+  return { nodeId: body.nodeId, createdAt: body.createdAt };
+}
+
+function parseWebhookList(body: unknown): WebhookEndpointSummary[] | null {
+  if (!Array.isArray(body)) {
+    return null;
+  }
+  const result: WebhookEndpointSummary[] = [];
+  for (const entry of body) {
+    const parsed = parseWebhookSummary(entry);
+    if (!parsed) {
+      return null;
+    }
+    result.push(parsed);
+  }
+  return result;
+}
+
+function parseCreatedWebhook(body: unknown): CreatedWebhookData | null {
+  if (!isRecord(body) || typeof body.nodeId !== "string" || typeof body.url !== "string") {
+    return null;
+  }
+  return { nodeId: body.nodeId, url: body.url };
+}
+
+export async function listWebhooks(
+  accessToken: string,
+  workspaceId: string,
+  workflowId: string,
+  fetchImpl: FetchLike = globalThis.fetch,
+  baseUrl: string = getApiBaseUrl(),
+): Promise<BackendResult<WebhookEndpointSummary[]>> {
+  let response: Response;
+  try {
+    response = await fetchImpl(
+      `${baseUrl}/api/v1/workspaces/${encodeURIComponent(workspaceId)}/workflows/${encodeURIComponent(workflowId)}/webhooks`,
+      {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          Accept: "application/json",
+        },
+        cache: "no-store",
+      },
+    );
+  } catch {
+    return { kind: "unavailable" };
+  }
+
+  if (response.status === 200) {
+    const endpoints = parseWebhookList(await readJsonSafely(response));
+    return endpoints ? { kind: "ok", data: endpoints } : { kind: "unavailable" };
+  }
+  if (response.status === 401) {
+    return { kind: "unauthorized" };
+  }
+  if (response.status === 403) {
+    return { kind: "forbidden" };
+  }
+  if (response.status === 404) {
+    return { kind: "notFound" };
+  }
+  return { kind: "unavailable" };
+}
+
+export async function createWebhook(
+  accessToken: string,
+  workspaceId: string,
+  workflowId: string,
+  nodeId: string,
+  fetchImpl: FetchLike = globalThis.fetch,
+  baseUrl: string = getApiBaseUrl(),
+): Promise<BackendResult<CreatedWebhookData>> {
+  let response: Response;
+  try {
+    response = await fetchImpl(
+      `${baseUrl}/api/v1/workspaces/${encodeURIComponent(workspaceId)}/workflows/${encodeURIComponent(workflowId)}/webhooks`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ nodeId }),
+        cache: "no-store",
+      },
+    );
+  } catch {
+    return { kind: "unavailable" };
+  }
+
+  if (response.status === 201 || response.status === 200) {
+    const created = parseCreatedWebhook(await readJsonSafely(response));
+    return created ? { kind: "ok", data: created } : { kind: "unavailable" };
+  }
+  if (response.status === 400 || response.status === 422) {
+    return { kind: "invalid" };
+  }
+  if (response.status === 401) {
+    return { kind: "unauthorized" };
+  }
+  if (response.status === 403) {
+    return { kind: "forbidden" };
+  }
+  if (response.status === 404) {
+    return { kind: "notFound" };
+  }
+  return { kind: "unavailable" };
+}

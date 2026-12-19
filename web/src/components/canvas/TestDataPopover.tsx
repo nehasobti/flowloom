@@ -37,6 +37,7 @@ export interface TestDataPopoverProps {
   open: boolean;
   submitting: boolean;
   serverError: string | null;
+  isWebhookTrigger?: boolean;
   onClose: () => void;
   onRun: (payload: Record<string, unknown>) => void;
   anchorRef?: React.RefObject<HTMLElement | null>;
@@ -47,6 +48,7 @@ export function TestDataPopover({
   open,
   submitting,
   serverError,
+  isWebhookTrigger = false,
   onClose,
   onRun,
   anchorRef,
@@ -126,10 +128,16 @@ export function TestDataPopover({
     <div ref={popoverRef} role="dialog" aria-labelledby={headingId} className={styles.runPopover}>
       <div className={styles.runPopoverHeader}>
         <h2 id={headingId} className={styles.runPopoverTitle}>
-          Test data
+          {isWebhookTrigger ? "Test request body" : "Test data"}
         </h2>
         <span className={styles.runPopoverHint}>JSON object · Ctrl+Enter to run</span>
       </div>
+
+      {isWebhookTrigger ? (
+        <p className={styles.runPopoverHelp}>
+          Sent as the request body. Later steps read it as body.&lt;field&gt;.
+        </p>
+      ) : null}
 
       <label htmlFor={textareaId} className={styles.srOnly}>
         Test data JSON

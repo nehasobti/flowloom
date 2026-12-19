@@ -1,7 +1,16 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  createWebhookAction,
+  listWebhooksAction,
+  type CreateWebhookActionResult,
+  type ListWebhooksActionResult,
+} from "@/app/w/workflow-actions";
+import { Button } from "@/components/Button";
 import { NODE_TYPE_META } from "@/lib/canvas/graph-to-flow";
+import { formatRunRelativeTime } from "@/lib/run-types";
+import { useRelativeTimeTick } from "@/lib/use-relative-time-tick";
 import {
   HTTP_METHODS,
   IF_OPERATORS,
@@ -39,10 +48,20 @@ export interface StepSettingsPanelProps {
   node: WorkflowNode;
   allNodes: readonly WorkflowNode[];
   editable: boolean;
+  workspaceSlug?: string;
+  workflowId?: string;
   onClose: () => void;
   onRename: (nodeId: string, name: string) => void;
   onUpdateParameters: (nodeId: string, parameters: Record<string, unknown>) => void;
   onFormErrorChange?: (nodeId: string, firstError: string | null) => void;
+  onFlushAutosave?: () => Promise<boolean>;
+  onUnauthorized?: () => void;
+  loadWebhooks?: (workspaceSlug: string, workflowId: string) => Promise<ListWebhooksActionResult>;
+  createWebhook?: (
+    workspaceSlug: string,
+    workflowId: string,
+    nodeId: string,
+  ) => Promise<CreateWebhookActionResult>;
 }
 
 function initialSetRows(parameters: Record<string, unknown>): SetValueRow[] {
@@ -1073,14 +1092,267 @@ function HttpSettingsFields({
   );
 }
 
+function mapWebhookErrorMessage(kind: string): string {
+  switch (kind) {
+    case "forbidden":
+      return "You don't have permission to manage web addresses.";
+    case "invalid":
+      return "Save your changes first, then try again.";
+    case "not_found":
+      return "This workflow could not be found.";
+    default:
+      return "Flowloom is unavailable. Try again in a moment.";
+  }
+}
+
+function WebhookSettingsFields({
+  node,
+  editable,
+  workspaceSlug,
+  workflowId,
+  onFlushAutosave,
+  onUnauthorized,
+  loadWebhooks = listWebhooksAction,
+  createWebhook = createWebhookAction,
+}: {
+  node: WorkflowNode;
+  editable: boolean;
+  workspaceSlug?: string;
+  workflowId?: string;
+  onFlushAutosave?: () => Promise<boolean>;
+  onUnauthorized?: () => void;
+  loadWebhooks?: (workspaceSlug: string, workflowId: string) => Promise<ListWebhooksActionResult>;
+  createWebhook?: (
+    workspaceSlug: string,
+    workflowId: string,
+    nodeId: string,
+  ) => Promise<CreateWebhookActionResult>;
+}) {
+  const urlInputId = useId();
+  const tickNowMs = useRelativeTimeTick();
+  const [loading, setLoading] = useState<boolean>(Boolean(workspaceSlug && workflowId));
+  const [existingCreatedAt, setExistingCreatedAt] = useState<string | null>(null);
+  const [createdUrl, setCreatedUrl] = useState<string | null>(null);
+  const [copied, setCopied] = useState<boolean>(false);
+  const [confirmRotate, setConfirmRotate] = useState<boolean>(false);
+  const [busy, setBusy] = useState<boolean>(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const loadWebhooksRef = useRef(loadWebhooks);
+  const onUnauthorizedRef = useRef(onUnauthorized);
+  useEffect(() => {
+    loadWebhooksRef.current = loadWebhooks;
+    onUnauthorizedRef.current = onUnauthorized;
+  }, [loadWebhooks, onUnauthorized]);
+
+  useEffect(() => {
+    if (!workspaceSlug || !workflowId) {
+      return;
+    }
+    let cancelled = false;
+    void loadWebhooksRef
+      .current(workspaceSlug, workflowId)
+      .then((res) => {
+        if (cancelled) {
+          return;
+        }
+        setLoading(false);
+        if (!res.ok) {
+          if (res.kind === "unauthorized") {
+            onUnauthorizedRef.current?.();
+            return;
+          }
+          setErrorMessage(mapWebhookErrorMessage(res.kind));
+          return;
+        }
+        const match = res.endpoints.find((ep) => ep.nodeId === node.id);
+        setExistingCreatedAt(match?.createdAt ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLoading(false);
+          setErrorMessage("Flowloom is unavailable. Try again in a moment.");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [node.id, workflowId, workspaceSlug]);
+
+  const handleCreateOrRotate = async () => {
+    if (!editable || !workspaceSlug || !workflowId || busy) {
+      return;
+    }
+    setBusy(true);
+    setErrorMessage(null);
+    setCopied(false);
+    try {
+      if (onFlushAutosave) {
+        const flushed = await onFlushAutosave();
+        if (!flushed) {
+          setErrorMessage("Save your changes first, then try again.");
+          return;
+        }
+      }
+      const res = await createWebhook(workspaceSlug, workflowId, node.id);
+      if (!res.ok) {
+        if (res.kind === "unauthorized") {
+          onUnauthorized?.();
+          return;
+        }
+        setErrorMessage(mapWebhookErrorMessage(res.kind));
+        return;
+      }
+      setCreatedUrl(res.url);
+      setExistingCreatedAt(new Date().toISOString());
+      setConfirmRotate(false);
+    } catch {
+      setErrorMessage("Flowloom is unavailable. Try again in a moment.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCopy = async () => {
+    if (!createdUrl) {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(createdUrl);
+      setCopied(true);
+    } catch {
+      setErrorMessage("Could not copy automatically. Select the address and copy it.");
+    }
+  };
+
+  const relativeCreated = existingCreatedAt
+    ? formatRunRelativeTime(existingCreatedAt, tickNowMs > 0 ? new Date(tickNowMs) : undefined)
+    : null;
+
+  return (
+    <div className={styles.settingsFields}>
+      {loading ? (
+        <p className={styles.settingsInfoText}>Loading web address…</p>
+      ) : createdUrl ? (
+        <div className={styles.settingsFieldGroup}>
+          <label htmlFor={urlInputId} className={styles.settingsLabel}>
+            Web address
+          </label>
+          <div className={styles.webhookUrlRow}>
+            <input
+              id={urlInputId}
+              type="text"
+              readOnly
+              className={styles.settingsInput}
+              value={createdUrl}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+            <Button type="button" variant="secondary" onClick={() => void handleCopy()}>
+              {copied ? "Copied" : "Copy"}
+            </Button>
+          </div>
+          <p className={styles.webhookWarning}>Copy it now. For safety it is shown only once.</p>
+        </div>
+      ) : existingCreatedAt ? (
+        <div className={styles.settingsFieldGroup}>
+          <p className={styles.settingsInfoText}>
+            Web address created {relativeCreated}. It is hidden for safety.
+          </p>
+          {editable ? (
+            confirmRotate ? (
+              <div
+                className={styles.webhookConfirmBox}
+                role="region"
+                aria-label="Confirm replacement"
+              >
+                <p className={styles.webhookConfirmText}>
+                  The old address will stop working. Continue?
+                </p>
+                <div className={styles.webhookConfirmActions}>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => setConfirmRotate(false)}
+                    disabled={busy}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="danger"
+                    onClick={() => void handleCreateOrRotate()}
+                    loading={busy}
+                  >
+                    Continue
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => {
+                    setErrorMessage(null);
+                    setConfirmRotate(true);
+                  }}
+                >
+                  Get a new address
+                </Button>
+              </div>
+            )
+          ) : null}
+        </div>
+      ) : (
+        <div className={styles.settingsFieldGroup}>
+          <p className={styles.settingsInfoText}>
+            {editable
+              ? "Other apps can start this workflow by sending data to its web address."
+              : "No web address has been created yet."}
+          </p>
+          {editable ? (
+            <div>
+              <Button
+                type="button"
+                variant="primary"
+                onClick={() => void handleCreateOrRotate()}
+                loading={busy}
+              >
+                Create web address
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      )}
+
+      {errorMessage ? (
+        <p className={styles.settingsFieldError} role="alert">
+          {errorMessage}
+        </p>
+      ) : null}
+
+      <p className={styles.settingsHint}>
+        Send a POST with a JSON object. Later steps read it as body, e.g. body.email. Query values
+        are in query, and content-type / user-agent in headers.
+      </p>
+    </div>
+  );
+}
+
 function StepSettingsForm({
   node,
   allNodes,
   editable,
+  workspaceSlug,
+  workflowId,
   onClose,
   onRename,
   onUpdateParameters,
   onFormErrorChange,
+  onFlushAutosave,
+  onUnauthorized,
+  loadWebhooks,
+  createWebhook,
 }: StepSettingsPanelProps) {
   const nameId = useId();
   const [nameInput, setNameInput] = useState<string>(node.name);
@@ -1171,10 +1443,16 @@ function StepSettingsForm({
       ) : null}
 
       {node.type === "webhookTrigger" ? (
-        <p className={styles.settingsInfoText}>
-          Runs when another app sends data to this workflow&apos;s web address. The address will
-          appear here in a later update.
-        </p>
+        <WebhookSettingsFields
+          node={node}
+          editable={editable}
+          workspaceSlug={workspaceSlug}
+          workflowId={workflowId}
+          onFlushAutosave={onFlushAutosave}
+          onUnauthorized={onUnauthorized}
+          loadWebhooks={loadWebhooks}
+          createWebhook={createWebhook}
+        />
       ) : null}
 
       {node.type === "set" ? (

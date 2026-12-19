@@ -42,4 +42,37 @@ describe("CanvasTopBar", () => {
 
     expect(screen.getByRole("status").textContent).toBe("2 problems");
   });
+
+  it("enables Run when a Webhook trigger is present and disables with hint when no trigger exists", () => {
+    const { rerender } = render(
+      <CanvasTopBar
+        workspaceSlug="acme"
+        workflowName="Hook flow"
+        revision={1}
+        errors={[]}
+        canRun={true}
+        hasTrigger={true}
+        isWebhookTrigger={true}
+      />,
+    );
+
+    const runButton = screen.getByRole("button", { name: "Run" }) as HTMLButtonElement;
+    expect(runButton.disabled).toBe(false);
+
+    rerender(
+      <CanvasTopBar
+        workspaceSlug="acme"
+        workflowName="Hook flow"
+        revision={1}
+        errors={[]}
+        canRun={true}
+        hasTrigger={false}
+        isWebhookTrigger={false}
+      />,
+    );
+
+    const disabledRun = screen.getByRole("button", { name: "Run" }) as HTMLButtonElement;
+    expect(disabledRun.disabled).toBe(true);
+    expect(disabledRun.parentElement?.getAttribute("title")).toBe("Add a trigger to run from here");
+  });
 });

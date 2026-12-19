@@ -5,3 +5,11 @@ export function getApiBaseUrl(): string {
   }
   return raw.replace(/\/+$/, "");
 }
+
+export function getPublicApiBaseUrl(): string {
+  const raw = process.env.FLOWLOOM_PUBLIC_API_URL?.trim();
+  if (raw) {
+    return raw.replace(/\/+$/, "");
+  }
+  return getApiBaseUrl();
+}

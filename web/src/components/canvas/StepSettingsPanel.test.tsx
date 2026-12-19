@@ -1,5 +1,6 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { CreateWebhookActionResult, ListWebhooksActionResult } from "@/app/w/workflow-actions";
 import type { WorkflowNode } from "@/lib/workflow-types";
 import { StepSettingsPanel } from "./StepSettingsPanel";
 import { isEditableFocusTarget } from "./WorkflowCanvasView";
@@ -44,8 +45,9 @@ describe("StepSettingsPanel", () => {
       />,
     );
     expect(
-      screen.getByText(/Runs when another app sends data to this workflow's web address/),
+      screen.getByText(/Other apps can start this workflow by sending data to its web address/),
     ).toBeTruthy();
+    expect(screen.getByText(/Send a POST with a JSON object/)).toBeTruthy();
   });
 
   it("supports adding and removing value rows on Set nodes", () => {
@@ -317,5 +319,172 @@ describe("StepSettingsPanel", () => {
 
     const addValueButton = screen.getByRole("button", { name: "+ Add value" });
     expect(isEditableFocusTarget(addValueButton)).toBe(true);
+  });
+
+  it("handles webhook states: none -> flush & create -> Copy, exists -> rotate confirm, read-only, and safe errors", async () => {
+    const webhook = makeNode({ id: "w1", type: "webhookTrigger", name: "Webhook" });
+    const fakeUrl = "http://localhost:8080/api/v1/hooks/test-token-123";
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    // 1. None -> flush fails -> shows save error, does NOT call createWebhook
+    const flushFail = vi.fn(async () => false);
+    const createSpy = vi.fn(async (): Promise<CreateWebhookActionResult> => ({
+      ok: true,
+      url: fakeUrl,
+    }));
+    const loadEmpty = vi.fn(async (): Promise<ListWebhooksActionResult> => ({
+      ok: true,
+      endpoints: [],
+    }));
+
+    const { unmount } = render(
+      <StepSettingsPanel
+        node={webhook}
+        allNodes={[webhook]}
+        editable={true}
+        workspaceSlug="acme"
+        workflowId="00000000-0000-0000-0000-000000000001"
+        onClose={vi.fn()}
+        onRename={vi.fn()}
+        onUpdateParameters={vi.fn()}
+        onFlushAutosave={flushFail}
+        loadWebhooks={loadEmpty}
+        createWebhook={createSpy}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Create web address" })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create web address" }));
+    await waitFor(() => {
+      expect(screen.getByText("Save your changes first, then try again.")).toBeTruthy();
+    });
+    expect(createSpy).not.toHaveBeenCalled();
+    unmount();
+
+    // 2. None -> flush succeeds -> creates and shows URL + Copy button
+    const flushOk = vi.fn(async () => true);
+    const { unmount: unmount2 } = render(
+      <StepSettingsPanel
+        node={webhook}
+        allNodes={[webhook]}
+        editable={true}
+        workspaceSlug="acme"
+        workflowId="00000000-0000-0000-0000-000000000001"
+        onClose={vi.fn()}
+        onRename={vi.fn()}
+        onUpdateParameters={vi.fn()}
+        onFlushAutosave={flushOk}
+        loadWebhooks={loadEmpty}
+        createWebhook={createSpy}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Create web address" })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create web address" }));
+    await waitFor(() => {
+      expect((screen.getByLabelText("Web address") as HTMLInputElement).value).toBe(fakeUrl);
+    });
+    expect(screen.getByText("Copy it now. For safety it is shown only once.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(fakeUrl);
+      expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
+    });
+    unmount2();
+
+    // 3. Exists -> shows hidden message + Get a new address -> confirm -> rotates
+    const loadExisting = vi.fn(async (): Promise<ListWebhooksActionResult> => ({
+      ok: true,
+      endpoints: [{ nodeId: "w1", createdAt: new Date().toISOString() }],
+    }));
+    const createRotated = vi.fn(async (): Promise<CreateWebhookActionResult> => ({
+      ok: true,
+      url: "http://localhost:8080/api/v1/hooks/rotated-token",
+    }));
+    const { unmount: unmount3 } = render(
+      <StepSettingsPanel
+        node={webhook}
+        allNodes={[webhook]}
+        editable={true}
+        workspaceSlug="acme"
+        workflowId="00000000-0000-0000-0000-000000000001"
+        onClose={vi.fn()}
+        onRename={vi.fn()}
+        onUpdateParameters={vi.fn()}
+        onFlushAutosave={flushOk}
+        loadWebhooks={loadExisting}
+        createWebhook={createRotated}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/It is hidden for safety/)).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Get a new address" }));
+    expect(screen.getByText("The old address will stop working. Continue?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => {
+      expect(createRotated).toHaveBeenCalledTimes(1);
+      expect(screen.getByLabelText("Web address")).toBeTruthy();
+    });
+    unmount3();
+
+    // 4. Read-only viewer -> shows existence only, no buttons; error messages contain no URL
+    const { unmount: unmount4 } = render(
+      <StepSettingsPanel
+        node={webhook}
+        allNodes={[webhook]}
+        editable={false}
+        workspaceSlug="acme"
+        workflowId="00000000-0000-0000-0000-000000000001"
+        onClose={vi.fn()}
+        onRename={vi.fn()}
+        onUpdateParameters={vi.fn()}
+        loadWebhooks={loadExisting}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.getByText(/It is hidden for safety/)).toBeTruthy();
+    });
+    expect(screen.queryByRole("button", { name: "Get a new address" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Create web address" })).toBeNull();
+    unmount4();
+
+    const createUnavailable = vi.fn(async (): Promise<CreateWebhookActionResult> => ({
+      ok: false,
+      kind: "unavailable",
+    }));
+    render(
+      <StepSettingsPanel
+        node={webhook}
+        allNodes={[webhook]}
+        editable={true}
+        workspaceSlug="acme"
+        workflowId="00000000-0000-0000-0000-000000000001"
+        onClose={vi.fn()}
+        onRename={vi.fn()}
+        onUpdateParameters={vi.fn()}
+        onFlushAutosave={flushOk}
+        loadWebhooks={loadEmpty}
+        createWebhook={createUnavailable}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Create web address" })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create web address" }));
+    await waitFor(() => {
+      const alertText = screen.getByRole("alert").textContent ?? "";
+      expect(alertText).toContain("Flowloom is unavailable");
+      expect(alertText).not.toContain("/api/v1/hooks");
+    });
   });
 });
