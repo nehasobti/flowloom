@@ -1,0 +1,35 @@
+import { describe, expect, it } from "vitest";
+import { formatGraphError, graphErrorText } from "@/lib/canvas/graph-error-text";
+
+const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+describe("graph-error-text", () => {
+  it("maps every GraphErrorCode to a plain user-facing message without internal IDs", () => {
+    const cases: Array<[string, string]> = [
+      ["UNREACHABLE_NODE", "Not connected to the trigger"],
+      ["NO_TRIGGER", "Add a trigger to start"],
+      ["EMPTY_GRAPH", "Add a trigger to start"],
+      ["TOO_MANY_INPUTS", "Only one connection can come into a step"],
+      ["CYCLE", "Connections form a loop"],
+      ["EDGE_INTO_TRIGGER", "A trigger can't have incoming connections"],
+      ["DUPLICATE_NODE_NAME", "Two steps have the same name"],
+      ["INVALID_NODE_NAME", "Step name is invalid"],
+      ["TOO_LARGE", "Workflow exceeds the maximum size"],
+      ["SELF_LOOP", "A step can't connect to itself"],
+      ["DUPLICATE_EDGE", "These steps are already connected"],
+      ["EDGE_UNKNOWN_SOURCE", "This step has a problem"],
+      ["EDGE_UNKNOWN_TARGET", "This step has a problem"],
+      ["EDGE_UNKNOWN_OUTPUT", "This step has a problem"],
+      ["DUPLICATE_NODE_ID", "This step has a problem"],
+      ["SOME_FUTURE_CODE", "This step has a problem"],
+    ];
+
+    for (const [code, expected] of cases) {
+      const text = graphErrorText(code);
+      expect(text).toBe(expected);
+      expect(text).not.toMatch(UUID_PATTERN);
+    }
+
+    expect(formatGraphError({ code: "UNREACHABLE_NODE" })).toBe("Not connected to the trigger");
+  });
+});

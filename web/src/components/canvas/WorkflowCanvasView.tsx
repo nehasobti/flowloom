@@ -10,23 +10,62 @@ import {
   ReactFlow,
   ReactFlowProvider,
   getViewportForBounds,
+  useEdgesState,
   useNodesInitialized,
   useNodesState,
   useReactFlow,
+  type Connection,
+  type Edge,
   type NodeTypes,
 } from "@xyflow/react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type RefObject,
+} from "react";
 import { getRunAction, listRunsAction, startRunAction } from "@/app/w/run-actions";
+import { saveWorkflowDraftAction } from "@/app/w/workflow-actions";
+import { Button } from "@/components/Button";
+import { canConnect, isValidGraphConnection } from "@/lib/canvas/connection-rules";
+import {
+  DEFAULT_NODE_HEIGHT,
+  DEFAULT_NODE_WIDTH,
+  GRID_SIZE,
+  addEdgeToGraph,
+  addNodeToGraph,
+  computeNewNodePosition,
+  deleteSelectionFromGraph,
+  duplicateNodeInGraph,
+  edgeIdentityKey,
+  hasTriggerNode,
+  snapPositionToGrid,
+  tryAutoConnectNewNode,
+  updateNodePositionsInGraph,
+  type NodeBoxSize,
+} from "@/lib/canvas/editor-commands";
 import { graphToFlow, type FlowWorkflowNode } from "@/lib/canvas/graph-to-flow";
 import { applyRunToFlow } from "@/lib/canvas/run-to-flow";
+import { useDraftAutosave } from "@/lib/canvas/use-draft-autosave";
 import { useRunPolling } from "@/lib/canvas/use-run-polling";
 import {
   hasManualTrigger as checkHasManualTrigger,
   type RunDetailResponse,
   type RunSummaryResponse,
 } from "@/lib/run-types";
-import type { WorkflowResponse } from "@/lib/workflow-types";
+import type {
+  GraphErrorResponse,
+  WorkflowGraph,
+  WorkflowNodePosition,
+  WorkflowNodeType,
+  WorkflowResponse,
+} from "@/lib/workflow-types";
+import { AddStepPanel, NODE_DRAG_MIME } from "./AddStepPanel";
+import { CanvasEditorContext } from "./CanvasEditorContext";
 import { CanvasTopBar } from "./CanvasTopBar";
 import { RunResultsPanel } from "./RunResultsPanel";
 import { WorkflowNodeCard } from "./WorkflowNodeCard";
@@ -37,13 +76,23 @@ const NODE_TYPES: NodeTypes = {
 };
 
 const AUTO_FIT_MIN_ZOOM = 0.6;
+const AUTO_FIT_MAX_ZOOM = 1;
 const AUTO_FIT_PADDING_PX = 64;
 const MINIMAP_MIN_PANE_WIDTH = 720;
 
 const FIT_VIEW_OPTIONS = {
   padding: `${AUTO_FIT_PADDING_PX}px`,
+  maxZoom: AUTO_FIT_MAX_ZOOM,
   duration: 0,
 } as const;
+
+interface CanvasControllerBridge {
+  getCenterFlowPosition: () => WorkflowNodePosition;
+  screenToFlow: (pos: { x: number; y: number }) => WorkflowNodePosition;
+  focusNode: (nodeId: string) => void;
+  panIntoViewIfOffscreen: (pos: WorkflowNodePosition) => void;
+  getMeasuredSizes: () => Map<string, NodeBoxSize>;
+}
 
 interface CanvasAutoFitProps {
   containerRef: RefObject<HTMLDivElement | null>;
@@ -51,6 +100,7 @@ interface CanvasAutoFitProps {
   isEmpty: boolean;
   hasResultsPanel: boolean;
   onFirstFitDone: () => void;
+  bridgeRef: RefObject<CanvasControllerBridge | null>;
 }
 
 function CanvasAutoFit({
@@ -59,9 +109,109 @@ function CanvasAutoFit({
   isEmpty,
   hasResultsPanel,
   onFirstFitDone,
+  bridgeRef,
 }: CanvasAutoFitProps) {
   const nodesInitialized = useNodesInitialized();
-  const { fitView, getNodes, getNodesBounds, setViewport } = useReactFlow<FlowWorkflowNode>();
+  const {
+    fitView,
+    getNodes,
+    getNodesBounds,
+    getViewport,
+    setViewport,
+    setCenter,
+    screenToFlowPosition,
+  } = useReactFlow<FlowWorkflowNode>();
+
+  useEffect(() => {
+    bridgeRef.current = {
+      getCenterFlowPosition: () => {
+        const container = containerRef.current;
+        if (!container) {
+          return { x: 160, y: 160 };
+        }
+        const rect = container.getBoundingClientRect();
+        const center = screenToFlowPosition({
+          x: rect.left + rect.width / 2,
+          y: rect.top + rect.height / 2,
+        });
+        return {
+          x: Math.round(center.x - DEFAULT_NODE_WIDTH / 2),
+          y: Math.round(center.y - DEFAULT_NODE_HEIGHT / 2),
+        };
+      },
+      screenToFlow: (pos) => {
+        const flowPos = screenToFlowPosition(pos);
+        return snapPositionToGrid({
+          x: flowPos.x - DEFAULT_NODE_WIDTH / 2,
+          y: flowPos.y - DEFAULT_NODE_HEIGHT / 2,
+        });
+      },
+      focusNode: (nodeId) => {
+        const target = getNodes().find((n) => n.id === nodeId);
+        if (!target) {
+          return;
+        }
+        const w = target.measured?.width ?? DEFAULT_NODE_WIDTH;
+        const h = target.measured?.height ?? DEFAULT_NODE_HEIGHT;
+        void setCenter(target.position.x + w / 2, target.position.y + h / 2, {
+          zoom: 0.9,
+          duration: 200,
+        });
+      },
+      panIntoViewIfOffscreen: (pos) => {
+        const container = containerRef.current;
+        if (!container) {
+          return;
+        }
+        const rect = container.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) {
+          return;
+        }
+        const vp = getViewport();
+        const margin = 32;
+        const left = pos.x * vp.zoom + vp.x;
+        const top = pos.y * vp.zoom + vp.y;
+        const right = (pos.x + DEFAULT_NODE_WIDTH) * vp.zoom + vp.x;
+        const bottom = (pos.y + DEFAULT_NODE_HEIGHT) * vp.zoom + vp.y;
+
+        let dx = 0;
+        let dy = 0;
+        if (right > rect.width - margin) {
+          dx = rect.width - margin - right;
+        } else if (left < margin) {
+          dx = margin - left;
+        }
+        if (bottom > rect.height - margin) {
+          dy = rect.height - margin - bottom;
+        } else if (top < margin) {
+          dy = margin - top;
+        }
+        if (dx !== 0 || dy !== 0) {
+          void setViewport({ x: vp.x + dx, y: vp.y + dy, zoom: vp.zoom }, { duration: 150 });
+        }
+      },
+      getMeasuredSizes: () => {
+        const sizes = new Map<string, NodeBoxSize>();
+        for (const n of getNodes()) {
+          if (n.measured?.width && n.measured?.height) {
+            sizes.set(n.id, { width: n.measured.width, height: n.measured.height });
+          }
+        }
+        return sizes;
+      },
+    };
+    return () => {
+      bridgeRef.current = null;
+    };
+  }, [
+    bridgeRef,
+    containerRef,
+    getNodes,
+    getViewport,
+    screenToFlowPosition,
+    setCenter,
+    setViewport,
+  ]);
 
   const fitIfAllowed = useCallback(
     (markDone: boolean) => {
@@ -83,7 +233,7 @@ function CanvasAutoFit({
             rect.width,
             rect.height,
             0.2,
-            2,
+            AUTO_FIT_MAX_ZOOM,
             `${AUTO_FIT_PADDING_PX}px`,
           );
           if (fitted.zoom < AUTO_FIT_MIN_ZOOM) {
@@ -174,6 +324,17 @@ function CanvasAutoFit({
   return null;
 }
 
+function isEditableFocusTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  const tag = target.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable) {
+    return true;
+  }
+  return Boolean(target.closest('[role="dialog"], [role="menu"]'));
+}
+
 export interface WorkflowCanvasViewProps {
   workspaceId: string;
   workspaceSlug: string;
@@ -194,26 +355,57 @@ export function WorkflowCanvasView({
   initialRunDetail = null,
 }: WorkflowCanvasViewProps) {
   const router = useRouter();
-  const baseFlow = useMemo(
-    () => graphToFlow(workflow.graph, workflow.errors),
-    [workflow.graph, workflow.errors],
-  );
-  const manualTriggerPresent = useMemo(
-    () => checkHasManualTrigger(workflow.graph),
-    [workflow.graph],
-  );
+
+  const [draftName] = useState<string>(workflow.name);
+  const [draftGraph, setDraftGraph] = useState<WorkflowGraph>(workflow.graph);
+  const [draftErrors, setDraftErrors] = useState<GraphErrorResponse[]>(workflow.errors);
 
   const [runs, setRuns] = useState<RunSummaryResponse[]>(initialRuns);
   const [activeRunId, setActiveRunId] = useState<string | null>(initialRunId);
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedRunNodeId, setSelectedRunNodeId] = useState<string | null>(null);
   const [runPopoverOpen, setRunPopoverOpen] = useState(false);
+  const [addStepOpen, setAddStepOpen] = useState(false);
   const [startingRun, setStartingRun] = useState(false);
   const [startRunError, setStartRunError] = useState<string | null>(null);
   const [showMiniMap, setShowMiniMap] = useState(false);
+  const [connectingFrom, setConnectingFrom] = useState<{
+    source: string;
+    sourceOutput: string;
+  } | null>(null);
 
   const handleUnauthorized = useCallback(() => {
     router.replace("/auth/clear-session");
   }, [router]);
+
+  const handleDraftSaved = useCallback((saved: WorkflowResponse) => {
+    setDraftErrors(saved.errors);
+  }, []);
+
+  const inRunView = activeRunId !== null;
+  const autosaveEnabled = canRun && !inRunView;
+
+  const {
+    status: autosaveStatus,
+    revision,
+    markChanged,
+    flush: flushAutosave,
+    retry: retryAutosave,
+  } = useDraftAutosave({
+    enabled: autosaveEnabled,
+    workspaceSlug,
+    workflowId: workflow.id,
+    initialRevision: workflow.revision,
+    initialDraft: { name: workflow.name, graph: workflow.graph },
+    saveDraft: saveWorkflowDraftAction,
+    onSaved: handleDraftSaved,
+    onUnauthorized: handleUnauthorized,
+  });
+
+  const isEditable = canRun && !inRunView && autosaveStatus !== "conflict";
+
+  const baseFlow = useMemo(() => graphToFlow(draftGraph, draftErrors), [draftErrors, draftGraph]);
+  const manualTriggerPresent = useMemo(() => checkHasManualTrigger(draftGraph), [draftGraph]);
+  const triggerPresent = useMemo(() => hasTriggerNode(draftGraph), [draftGraph]);
 
   const refreshRunsList = useCallback(async () => {
     const result = await listRunsAction(workspaceId, workflow.id);
@@ -246,26 +438,275 @@ export function WorkflowCanvasView({
   });
 
   const runFlow = useMemo(
-    () => applyRunToFlow(baseFlow, activeRunId ? activeRun : null, selectedNodeId),
-    [activeRun, activeRunId, baseFlow, selectedNodeId],
+    () => applyRunToFlow(baseFlow, activeRunId ? activeRun : null, selectedRunNodeId),
+    [activeRun, activeRunId, baseFlow, selectedRunNodeId],
   );
 
-  const [nodes, setNodes, onNodesChange] = useNodesState<FlowWorkflowNode>(runFlow.nodes);
+  const styledNodes = useMemo(() => {
+    return runFlow.nodes.map((node) => {
+      let className = node.className;
+      if (connectingFrom && isEditable) {
+        const valid = isValidGraphConnection(draftGraph, {
+          source: connectingFrom.source,
+          sourceOutput: connectingFrom.sourceOutput,
+          target: node.id,
+        });
+        if (!valid && node.id !== connectingFrom.source) {
+          className = styles.invalidConnectTarget;
+        }
+      }
+      return {
+        ...node,
+        draggable: isEditable,
+        connectable: isEditable,
+        selectable: isEditable || inRunView,
+        className,
+      };
+    });
+  }, [connectingFrom, draftGraph, inRunView, isEditable, runFlow.nodes]);
+
+  const [nodes, setNodes, onNodesChange] = useNodesState<FlowWorkflowNode>(styledNodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(runFlow.edges);
 
   useEffect(() => {
     setNodes((prev) => {
-      const measuredById = new Map(prev.map((node) => [node.id, node.measured]));
-      return runFlow.nodes.map((next) => {
-        const measured = measuredById.get(next.id);
-        return measured ? { ...next, measured } : next;
+      const prevById = new Map(prev.map((node) => [node.id, node]));
+      return styledNodes.map((next) => {
+        const existing = prevById.get(next.id);
+        return existing
+          ? {
+              ...next,
+              measured: existing.measured,
+              selected: existing.selected,
+            }
+          : next;
       });
     });
-  }, [runFlow.nodes, setNodes]);
+  }, [setNodes, styledNodes]);
 
-  const isEmpty = baseFlow.nodes.length === 0;
+  useEffect(() => {
+    setEdges((prev) => {
+      const selectedIds = new Set(prev.filter((e) => e.selected).map((e) => e.id));
+      return runFlow.edges.map((edge) => ({
+        ...edge,
+        selectable: isEditable,
+        selected: selectedIds.has(edge.id),
+      }));
+    });
+  }, [isEditable, runFlow.edges, setEdges]);
+
+  const isEmpty = draftGraph.nodes.length === 0;
   const containerRef = useRef<HTMLDivElement>(null);
+  const bridgeRef = useRef<CanvasControllerBridge | null>(null);
   const userMovedRef = useRef(false);
   const [readyToShow, setReadyToShow] = useState(isEmpty);
+
+  const commitGraphEdit = useCallback(
+    (nextGraph: WorkflowGraph, selectNodeId?: string) => {
+      userMovedRef.current = true;
+      setDraftGraph(nextGraph);
+      markChanged({ name: draftName, graph: nextGraph });
+      if (selectNodeId) {
+        requestAnimationFrame(() => {
+          setNodes((prev) =>
+            prev.map((n) => ({
+              ...n,
+              selected: n.id === selectNodeId,
+            })),
+          );
+        });
+      }
+    },
+    [draftName, markChanged, setNodes],
+  );
+
+  const handleAddStep = useCallback(
+    (type: WorkflowNodeType, explicitPosition?: WorkflowNodePosition) => {
+      if (!isEditable) {
+        return;
+      }
+      if ((type === "manualTrigger" || type === "webhookTrigger") && triggerPresent) {
+        return;
+      }
+      const selectedNodes = nodes.filter((n) => n.selected);
+      const selectedNodeId = selectedNodes.length === 1 ? (selectedNodes[0]?.id ?? null) : null;
+
+      const basePos =
+        explicitPosition ??
+        computeNewNodePosition(draftGraph, {
+          selectedNodeId,
+          viewportCenter: bridgeRef.current?.getCenterFlowPosition() ?? { x: 160, y: 160 },
+          nodeSizes: bridgeRef.current?.getMeasuredSizes(),
+        });
+
+      const { graph: withNode, node } = addNodeToGraph(draftGraph, type, basePos);
+      const nextGraph =
+        explicitPosition === undefined
+          ? tryAutoConnectNewNode(withNode, selectedNodeId, node.id)
+          : withNode;
+
+      commitGraphEdit(nextGraph, node.id);
+      if (explicitPosition === undefined) {
+        requestAnimationFrame(() => {
+          bridgeRef.current?.panIntoViewIfOffscreen(node.position);
+        });
+      }
+    },
+    [commitGraphEdit, draftGraph, isEditable, nodes, triggerPresent],
+  );
+
+  const handleDuplicateNode = useCallback(
+    (nodeId: string) => {
+      if (!isEditable) {
+        return;
+      }
+      const duplicated = duplicateNodeInGraph(draftGraph, nodeId);
+      if (!duplicated) {
+        return;
+      }
+      commitGraphEdit(duplicated.graph, duplicated.node.id);
+    },
+    [commitGraphEdit, draftGraph, isEditable],
+  );
+
+  const handleDeleteNode = useCallback(
+    (nodeId: string) => {
+      if (!isEditable) {
+        return;
+      }
+      const nextGraph = deleteSelectionFromGraph(draftGraph, [nodeId], []);
+      commitGraphEdit(nextGraph);
+    },
+    [commitGraphEdit, draftGraph, isEditable],
+  );
+
+  const handleConnect = useCallback(
+    (connection: Connection) => {
+      if (!isEditable || !connection.source || !connection.target) {
+        return;
+      }
+      const sourceOutput = connection.sourceHandle ?? "main";
+      const check = canConnect(draftGraph, {
+        source: connection.source,
+        sourceOutput,
+        target: connection.target,
+      });
+      if (!check.valid) {
+        return;
+      }
+      const nextGraph = addEdgeToGraph(draftGraph, {
+        source: connection.source,
+        sourceOutput,
+        target: connection.target,
+      });
+      commitGraphEdit(nextGraph);
+    },
+    [commitGraphEdit, draftGraph, isEditable],
+  );
+
+  const isValidConnection = useCallback(
+    (connection: Edge | Connection) => {
+      if (!isEditable || !connection.source || !connection.target) {
+        return false;
+      }
+      return isValidGraphConnection(draftGraph, {
+        source: connection.source,
+        sourceOutput: connection.sourceHandle ?? "main",
+        target: connection.target,
+      });
+    },
+    [draftGraph, isEditable],
+  );
+
+  const handleDragOver = useCallback(
+    (event: DragEvent<HTMLDivElement>) => {
+      if (!isEditable) {
+        return;
+      }
+      if (event.dataTransfer.types.includes(NODE_DRAG_MIME)) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+      }
+    },
+    [isEditable],
+  );
+
+  const handleDrop = useCallback(
+    (event: DragEvent<HTMLDivElement>) => {
+      if (!isEditable) {
+        return;
+      }
+      const rawType = event.dataTransfer.getData(NODE_DRAG_MIME) as WorkflowNodeType | "";
+      if (!rawType) {
+        return;
+      }
+      event.preventDefault();
+      const pos = bridgeRef.current?.screenToFlow({ x: event.clientX, y: event.clientY }) ?? {
+        x: 160,
+        y: 160,
+      };
+      handleAddStep(rawType, pos);
+    },
+    [handleAddStep, isEditable],
+  );
+
+  const persistDraggedPositions = useCallback(
+    (draggedNodes: FlowWorkflowNode[]) => {
+      if (!isEditable || draggedNodes.length === 0) {
+        return;
+      }
+      const updates = new Map<string, WorkflowNodePosition>();
+      for (const n of draggedNodes) {
+        updates.set(n.id, n.position);
+      }
+      const nextGraph = updateNodePositionsInGraph(draftGraph, updates);
+      if (nextGraph !== draftGraph) {
+        commitGraphEdit(nextGraph);
+      }
+    },
+    [commitGraphEdit, draftGraph, isEditable],
+  );
+
+  // Keyboard shortcuts: "/" or Tab opens Add step; Delete/Backspace deletes selection.
+  useEffect(() => {
+    if (!isEditable) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (isEditableFocusTarget(event.target)) {
+        return;
+      }
+      if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        setAddStepOpen(true);
+        return;
+      }
+      if (event.key === "Tab" && containerRef.current?.contains(document.activeElement)) {
+        event.preventDefault();
+        setAddStepOpen(true);
+        return;
+      }
+      if (event.key === "Delete" || event.key === "Backspace") {
+        const selectedNodeIds = nodes.filter((n) => n.selected).map((n) => n.id);
+        const selectedEdgeKeys = edges
+          .filter((e) => e.selected)
+          .map((e) =>
+            edgeIdentityKey({
+              source: e.source,
+              sourceOutput: e.sourceHandle ?? "main",
+              target: e.target,
+            }),
+          );
+        if (selectedNodeIds.length > 0 || selectedEdgeKeys.length > 0) {
+          event.preventDefault();
+          const nextGraph = deleteSelectionFromGraph(draftGraph, selectedNodeIds, selectedEdgeKeys);
+          commitGraphEdit(nextGraph);
+        }
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [commitGraphEdit, draftGraph, edges, isEditable, nodes]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -304,19 +745,26 @@ export function WorkflowCanvasView({
   }, []);
 
   const openRunView = useCallback(
-    (runId: string) => {
+    async (runId: string) => {
+      if (canRun && !inRunView) {
+        const flushed = await flushAutosave();
+        if (!flushed) {
+          return;
+        }
+      }
+      setAddStepOpen(false);
       setActiveRunId(runId);
-      setSelectedNodeId(null);
+      setSelectedRunNodeId(null);
       setRunPopoverOpen(false);
       setStartRunError(null);
       syncRunQueryParam(runId);
     },
-    [syncRunQueryParam],
+    [canRun, flushAutosave, inRunView, syncRunQueryParam],
   );
 
   const exitRunView = useCallback(() => {
     setActiveRunId(null);
-    setSelectedNodeId(null);
+    setSelectedRunNodeId(null);
     syncRunQueryParam(null);
   }, [syncRunQueryParam]);
 
@@ -325,6 +773,11 @@ export function WorkflowCanvasView({
       setStartingRun(true);
       setStartRunError(null);
       try {
+        const flushed = await flushAutosave();
+        if (!flushed) {
+          setStartRunError("Couldn't save your latest changes. Retry saving before running.");
+          return;
+        }
         const result = await startRunAction(workspaceId, workflow.id, payload);
         if (result.kind === "unauthorized") {
           handleUnauthorized();
@@ -334,13 +787,43 @@ export function WorkflowCanvasView({
           setStartRunError(result.message);
           return;
         }
-        openRunView(result.run.id);
+        setAddStepOpen(false);
+        setActiveRunId(result.run.id);
+        setSelectedRunNodeId(null);
+        setRunPopoverOpen(false);
+        syncRunQueryParam(result.run.id);
         void refreshRunsList();
       } finally {
         setStartingRun(false);
       }
     },
-    [handleUnauthorized, openRunView, refreshRunsList, workflow.id, workspaceId],
+    [
+      flushAutosave,
+      handleUnauthorized,
+      refreshRunsList,
+      syncRunQueryParam,
+      workflow.id,
+      workspaceId,
+    ],
+  );
+
+  const handleSelectErrorNode = useCallback(
+    (nodeId: string) => {
+      userMovedRef.current = true;
+      setNodes((prev) => prev.map((n) => ({ ...n, selected: n.id === nodeId })));
+      bridgeRef.current?.focusNode(nodeId);
+    },
+    [setNodes],
+  );
+
+  const editorContextValue = useMemo(
+    () => ({
+      canEdit: isEditable,
+      hasTrigger: triggerPresent,
+      onDuplicateNode: handleDuplicateNode,
+      onDeleteNode: handleDeleteNode,
+    }),
+    [handleDeleteNode, handleDuplicateNode, isEditable, triggerPresent],
   );
 
   return (
@@ -348,9 +831,14 @@ export function WorkflowCanvasView({
       <CanvasTopBar
         workspaceSlug={workspaceSlug}
         workflowId={workflow.id}
-        workflowName={workflow.name}
-        revision={workflow.revision}
-        errors={workflow.errors}
+        workflowName={draftName}
+        revision={revision}
+        errors={draftErrors}
+        autosaveStatus={autosaveStatus}
+        onRetrySave={() => {
+          void retryAutosave();
+        }}
+        onSelectErrorNode={handleSelectErrorNode}
         canRun={canRun}
         hasManualTrigger={manualTriggerPresent}
         runs={runs}
@@ -368,7 +856,9 @@ export function WorkflowCanvasView({
           setStartRunError(null);
         }}
         onStartRun={handleStartRun}
-        onSelectRun={openRunView}
+        onSelectRun={(runId) => {
+          void openRunView(runId);
+        }}
         onOpenRunsDropdown={() => {
           void refreshRunsList();
         }}
@@ -380,86 +870,134 @@ export function WorkflowCanvasView({
           <div
             ref={containerRef}
             className={`${styles.flowContainer} ${readyToShow ? styles.flowVisible : styles.flowHidden}`}
+            onDragOver={handleDragOver}
+            onDrop={handleDrop}
+            tabIndex={0}
           >
-            <ReactFlowProvider>
-              <ReactFlow
-                nodes={nodes}
-                edges={runFlow.edges}
-                onNodesChange={onNodesChange}
-                nodeTypes={NODE_TYPES}
-                nodesDraggable={false}
-                nodesConnectable={false}
-                elementsSelectable={true}
-                minZoom={0.2}
-                onNodeClick={(_event, node) => {
-                  if (activeRunId) {
-                    setSelectedNodeId(node.id);
-                  }
-                }}
-                onMoveStart={(event) => {
-                  if (event !== null) {
-                    markUserMoved();
-                  }
-                }}
-                proOptions={{ hideAttribution: true }}
-              >
-                <CanvasAutoFit
-                  containerRef={containerRef}
-                  userMovedRef={userMovedRef}
-                  isEmpty={isEmpty}
-                  hasResultsPanel={activeRunId !== null}
-                  onFirstFitDone={handleFirstFitDone}
-                />
-                <Background
-                  variant={BackgroundVariant.Dots}
-                  gap={20}
-                  size={1.5}
-                  color="var(--color-border-strong)"
-                />
-                <Controls
-                  showInteractive={false}
-                  fitViewOptions={FIT_VIEW_OPTIONS}
-                  onZoomIn={markUserMoved}
-                  onZoomOut={markUserMoved}
-                />
-                {showMiniMap ? (
-                  <MiniMap
-                    pannable
-                    zoomable
-                    maskColor="rgb(11 13 18 / 0.14)"
-                    nodeColor="var(--color-accent)"
-                  />
-                ) : null}
-              </ReactFlow>
-            </ReactFlowProvider>
+            {isEditable ? (
+              <AddStepPanel
+                open={addStepOpen}
+                hasTrigger={triggerPresent}
+                onToggle={() => setAddStepOpen((prev) => !prev)}
+                onClose={() => setAddStepOpen(false)}
+                onAddStep={(type) => handleAddStep(type)}
+              />
+            ) : null}
 
-            {isEmpty ? (
+            <CanvasEditorContext.Provider value={editorContextValue}>
+              <ReactFlowProvider>
+                <ReactFlow
+                  nodes={nodes}
+                  edges={edges}
+                  onNodesChange={onNodesChange}
+                  onEdgesChange={onEdgesChange}
+                  nodeTypes={NODE_TYPES}
+                  nodesDraggable={isEditable}
+                  nodesConnectable={isEditable}
+                  elementsSelectable={isEditable || inRunView}
+                  elevateNodesOnSelect={false}
+                  elevateEdgesOnSelect={false}
+                  snapToGrid={true}
+                  snapGrid={[GRID_SIZE, GRID_SIZE]}
+                  deleteKeyCode={null}
+                  minZoom={0.2}
+                  isValidConnection={isValidConnection}
+                  onConnect={handleConnect}
+                  onConnectStart={(_event, params) => {
+                    if (isEditable && params.nodeId && params.handleType === "source") {
+                      setConnectingFrom({
+                        source: params.nodeId,
+                        sourceOutput: params.handleId ?? "main",
+                      });
+                    }
+                  }}
+                  onConnectEnd={() => {
+                    setConnectingFrom(null);
+                  }}
+                  onNodeDragStop={(_event, node, draggedNodes) => {
+                    persistDraggedPositions(draggedNodes.length > 0 ? draggedNodes : [node]);
+                  }}
+                  onSelectionDragStop={(_event, draggedNodes) => {
+                    persistDraggedPositions(draggedNodes);
+                  }}
+                  onNodeClick={(_event, node) => {
+                    if (activeRunId) {
+                      setSelectedRunNodeId(node.id);
+                    }
+                  }}
+                  onMoveStart={(event) => {
+                    if (event !== null) {
+                      markUserMoved();
+                    }
+                  }}
+                  proOptions={{ hideAttribution: true }}
+                >
+                  <CanvasAutoFit
+                    containerRef={containerRef}
+                    userMovedRef={userMovedRef}
+                    isEmpty={isEmpty}
+                    hasResultsPanel={activeRunId !== null}
+                    onFirstFitDone={handleFirstFitDone}
+                    bridgeRef={bridgeRef}
+                  />
+                  <Background
+                    variant={BackgroundVariant.Dots}
+                    gap={20}
+                    size={1.5}
+                    color="var(--color-border-strong)"
+                  />
+                  <Controls
+                    showInteractive={false}
+                    fitViewOptions={FIT_VIEW_OPTIONS}
+                    onZoomIn={markUserMoved}
+                    onZoomOut={markUserMoved}
+                  />
+                  {showMiniMap && draftGraph.nodes.length >= 2 ? (
+                    <MiniMap
+                      pannable
+                      zoomable
+                      maskColor="rgb(11 13 18 / 0.14)"
+                      nodeColor="var(--color-accent)"
+                    />
+                  ) : null}
+                </ReactFlow>
+              </ReactFlowProvider>
+            </CanvasEditorContext.Provider>
+
+            {isEmpty && !inRunView ? (
               <div className={styles.emptyOverlay}>
-                <p className={styles.emptyHintTitle}>This workflow has no steps yet.</p>
-                <p className={styles.emptyHintText}>
-                  Step editing arrives in the next slice. Create a workflow from the lead routing
-                  example to explore the canvas.
-                </p>
+                {isEditable ? (
+                  <div className={styles.emptyCard}>
+                    <h2 className={styles.emptyHintTitle}>Start with a trigger</h2>
+                    <p className={styles.emptyHintText}>This workflow has no steps yet.</p>
+                    <div className={styles.emptyCardActions}>
+                      <Button
+                        type="button"
+                        variant="primary"
+                        onClick={() => handleAddStep("manualTrigger")}
+                      >
+                        Manual trigger
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => handleAddStep("webhookTrigger")}
+                      >
+                        Webhook trigger
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <p className={styles.emptyHintTitle}>This workflow has no steps yet.</p>
+                    <p className={styles.emptyHintText}>
+                      This workflow does not have any steps configured yet.
+                    </p>
+                  </>
+                )}
               </div>
             ) : null}
           </div>
-
-          {!activeRunId && workflow.errors.length > 0 ? (
-            <aside className={styles.problemsPanel} aria-label="Workflow problems">
-              <h2 className={styles.problemsHeading}>Problems ({workflow.errors.length})</h2>
-              <ul className={styles.problemsList}>
-                {workflow.errors.map((err, idx) => (
-                  <li
-                    key={`${err.code}-${err.nodeId ?? "graph"}-${idx}`}
-                    className={styles.problemItem}
-                  >
-                    <span className={styles.problemDot} aria-hidden="true" />
-                    <span>{err.message}</span>
-                  </li>
-                ))}
-              </ul>
-            </aside>
-          ) : null}
         </div>
 
         {activeRunId ? (
@@ -468,8 +1006,8 @@ export function WorkflowCanvasView({
             loading={runLoading}
             pollError={pollError}
             timedOut={pollTimedOut}
-            selectedNodeId={selectedNodeId}
-            onSelectNode={setSelectedNodeId}
+            selectedNodeId={selectedRunNodeId}
+            onSelectNode={setSelectedRunNodeId}
           />
         ) : null}
       </div>

@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/Button";
+import { formatGraphError } from "@/lib/canvas/graph-error-text";
+import type { AutosaveStatus } from "@/lib/canvas/use-draft-autosave";
 import {
   formatRunStatus,
   type RunDetailResponse,
@@ -27,6 +29,9 @@ export interface CanvasTopBarProps {
   workflowName: string;
   revision: number;
   errors: GraphErrorResponse[];
+  autosaveStatus?: AutosaveStatus;
+  onRetrySave?: () => void;
+  onSelectErrorNode?: (nodeId: string) => void;
   canRun?: boolean;
   hasManualTrigger?: boolean;
   runs?: RunSummaryResponse[];
@@ -49,6 +54,9 @@ export function CanvasTopBar({
   workflowName,
   revision,
   errors,
+  autosaveStatus = "idle",
+  onRetrySave,
+  onSelectErrorNode,
   canRun = false,
   hasManualTrigger = true,
   runs = [],
@@ -65,6 +73,33 @@ export function CanvasTopBar({
   onExitRunView,
 }: CanvasTopBarProps) {
   const runButtonRef = useRef<HTMLButtonElement>(null);
+  const problemsRef = useRef<HTMLDivElement>(null);
+  const [problemsOpen, setProblemsOpen] = useState(false);
+  const problemsMenuId = useId();
+
+  useEffect(() => {
+    if (!problemsOpen) {
+      return;
+    }
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (target && !problemsRef.current?.contains(target)) {
+        setProblemsOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setProblemsOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [problemsOpen]);
+
   const errorCount = errors.length;
   const statusText =
     errorCount === 0 ? "Ready" : `${errorCount} ${errorCount === 1 ? "problem" : "problems"}`;
@@ -72,7 +107,7 @@ export function CanvasTopBar({
   const inRunView = activeRunId !== null;
   const disabledReason =
     errorCount > 0
-      ? `Fix ${errorCount} ${errorCount === 1 ? "problem" : "problems"} to run`
+      ? `Fix ${errorCount} ${errorCount === 1 ? "problem" : "problems"} first`
       : !hasManualTrigger
         ? "Add a Manual trigger to run from here"
         : null;
@@ -92,6 +127,27 @@ export function CanvasTopBar({
         <span className={styles.revisionBadge} title={`Draft revision ${revision}`}>
           v{revision}
         </span>
+
+        {!inRunView && autosaveStatus === "saving" ? (
+          <span className={styles.saveStatus}>Saving…</span>
+        ) : null}
+        {!inRunView && autosaveStatus === "saved" ? (
+          <span className={styles.saveStatusSaved}>Saved</span>
+        ) : null}
+        {!inRunView && autosaveStatus === "error" ? (
+          <button type="button" className={styles.saveStatusAction} onClick={onRetrySave}>
+            Couldn&apos;t save – Retry
+          </button>
+        ) : null}
+        {!inRunView && autosaveStatus === "conflict" ? (
+          <button
+            type="button"
+            className={styles.saveStatusAction}
+            onClick={() => window.location.reload()}
+          >
+            Edited elsewhere – Reload
+          </button>
+        ) : null}
       </div>
 
       <div className={styles.topBarRight}>
@@ -108,13 +164,63 @@ export function CanvasTopBar({
           <span className={`${styles.runStatusPill} ${RUN_STATUS_CLASS[runStatus]}`} role="status">
             {formatRunStatus(runStatus)}
           </span>
-        ) : (
-          <span
-            className={errorCount === 0 ? styles.statusReady : styles.statusProblems}
-            role="status"
-          >
+        ) : errorCount === 0 ? (
+          <span className={styles.statusReady} role="status">
             {statusText}
           </span>
+        ) : (
+          <div ref={problemsRef} className={styles.problemsAnchor}>
+            <button
+              type="button"
+              className={styles.statusProblemsButton}
+              aria-label={statusText}
+              aria-expanded={problemsOpen}
+              aria-controls={problemsOpen ? problemsMenuId : undefined}
+              onClick={() => setProblemsOpen((prev) => !prev)}
+            >
+              <span role="status">{statusText}</span>
+            </button>
+            {problemsOpen ? (
+              <div
+                id={problemsMenuId}
+                role="dialog"
+                aria-label="Workflow problems"
+                className={styles.problemsPopover}
+              >
+                <div className={styles.problemsPopoverTitle}>Problems ({errorCount})</div>
+                <ul className={styles.problemsPopoverList}>
+                  {errors.map((err, idx) => {
+                    const message = formatGraphError(err);
+                    const clickable = err.nodeId !== null && Boolean(onSelectErrorNode);
+                    return (
+                      <li key={`${err.code}-${err.nodeId ?? "graph"}-${idx}`}>
+                        {clickable ? (
+                          <button
+                            type="button"
+                            className={styles.problemsPopoverItemButton}
+                            onClick={() => {
+                              setProblemsOpen(false);
+                              if (err.nodeId) {
+                                onSelectErrorNode?.(err.nodeId);
+                              }
+                            }}
+                          >
+                            <span className={styles.problemDot} aria-hidden="true" />
+                            <span>{message}</span>
+                          </button>
+                        ) : (
+                          <div className={styles.problemsPopoverItem}>
+                            <span className={styles.problemDot} aria-hidden="true" />
+                            <span>{message}</span>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ) : null}
+          </div>
         )}
 
         {canRun ? (
