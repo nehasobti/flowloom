@@ -1,5 +1,6 @@
 package io.flowloom.worker;
 
+import io.flowloom.engine.graph.Node;
 import io.flowloom.engine.graph.NodeType;
 import io.flowloom.node.HttpTransport;
 import io.flowloom.node.JsonCodec;
@@ -193,12 +194,31 @@ public final class WorkerRunner implements SmartLifecycle {
         return;
       }
 
+      Node originalNode = loaded.node();
+      ParameterResolver.Result resolvedParams =
+          ParameterResolver.resolve(
+              originalNode.parameters(), ParameterResolver.buildContext(loaded));
+      if (resolvedParams
+          instanceof ParameterResolver.Result.Error(String ignoredPath, String msg)) {
+        CompletionOutcome outcome = jobQueue.completeFailure(job, "expression_error", msg, false);
+        logOutcome(job, outcome);
+        return;
+      }
+
+      Node resolvedNode =
+          new Node(
+              originalNode.id(),
+              originalNode.type(),
+              originalNode.name(),
+              ((ParameterResolver.Result.Ok) resolvedParams).parameters(),
+              originalNode.position());
+
       NodeResult result;
       try {
         result =
             executor.execute(
                 new NodeContext(
-                    loaded.node(),
+                    resolvedNode,
                     loaded.input(),
                     job.runId(),
                     job.attempt(),

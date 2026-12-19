@@ -14,7 +14,10 @@ import { useRelativeTimeTick } from "@/lib/use-relative-time-tick";
 import {
   HTTP_METHODS,
   IF_OPERATORS,
+  UNCLOSED_EXPRESSION_ERROR,
+  containsExpression,
   formatValueForInput,
+  hasUnclosedExpression,
   httpMethodSupportsBody,
   ifOperatorNeedsValue,
   inferValueKind,
@@ -62,6 +65,14 @@ export interface StepSettingsPanelProps {
     workflowId: string,
     nodeId: string,
   ) => Promise<CreateWebhookActionResult>;
+}
+
+function ExpressionBadge() {
+  return (
+    <span className={styles.expressionBadge} aria-label="Uses an expression">
+      fx
+    </span>
+  );
 }
 
 function initialSetRows(parameters: Record<string, unknown>): SetValueRow[] {
@@ -298,20 +309,23 @@ function SetSettingsFields({
                       <option value="false">false</option>
                     </select>
                   ) : (
-                    <input
-                      type="text"
-                      className={styles.settingsInput}
-                      placeholder={row.kind === "number" ? "0" : "Value"}
-                      aria-label={`Value ${idx + 1} value`}
-                      value={row.rawValue}
-                      disabled={!editable}
-                      onChange={(event) => {
-                        const updated = rows.map((r) =>
-                          r.rowId === row.rowId ? { ...r, rawValue: event.target.value } : r,
-                        );
-                        commit(updated, keepInput);
-                      }}
-                    />
+                    <div className={styles.settingsValueInputWrap}>
+                      <input
+                        type="text"
+                        className={styles.settingsInput}
+                        placeholder={row.kind === "number" ? "0" : "Value"}
+                        aria-label={`Value ${idx + 1} value`}
+                        value={row.rawValue}
+                        disabled={!editable}
+                        onChange={(event) => {
+                          const updated = rows.map((r) =>
+                            r.rowId === row.rowId ? { ...r, rawValue: event.target.value } : r,
+                          );
+                          commit(updated, keepInput);
+                        }}
+                      />
+                      {containsExpression(row.rawValue) ? <ExpressionBadge /> : null}
+                    </div>
                   )}
 
                   {err?.key ? (
@@ -498,9 +512,12 @@ function IfSettingsFields({
             <option value="boolean">True/false</option>
           </select>
 
-          <label htmlFor={valueId} className={styles.settingsLabel}>
-            Value
-          </label>
+          <div className={styles.settingsLabelRow}>
+            <label htmlFor={valueId} className={styles.settingsLabel}>
+              Value
+            </label>
+            {valueKind !== "boolean" && containsExpression(rawValue) ? <ExpressionBadge /> : null}
+          </div>
           {valueKind === "boolean" ? (
             <select
               id={valueId}
@@ -559,6 +576,9 @@ function validateKeyValueRows(
       return duplicateMessage;
     }
     seen.add(trimmed);
+    if (hasUnclosedExpression(row.value)) {
+      return UNCLOSED_EXPRESSION_ERROR;
+    }
   }
   return null;
 }
@@ -683,15 +703,22 @@ function HttpSettingsFields({
     if (httpMethodSupportsBody(next.method)) {
       const trimmedBody = next.bodyText.trim();
       if (trimmedBody.length > 0) {
-        try {
-          const parsedBody = JSON.parse(trimmedBody);
-          lastValidBodyRef.current = parsedBody;
-          params.body = parsedBody;
-          setBodyError(null);
-        } catch {
-          setBodyError("Enter valid JSON");
+        if (hasUnclosedExpression(next.bodyText)) {
+          setBodyError(UNCLOSED_EXPRESSION_ERROR);
           if (lastValidBodyRef.current !== undefined) {
             params.body = lastValidBodyRef.current;
+          }
+        } else {
+          try {
+            const parsedBody = JSON.parse(trimmedBody);
+            lastValidBodyRef.current = parsedBody;
+            params.body = parsedBody;
+            setBodyError(null);
+          } catch {
+            setBodyError("Enter valid JSON");
+            if (lastValidBodyRef.current !== undefined) {
+              params.body = lastValidBodyRef.current;
+            }
           }
         }
       } else {
@@ -754,9 +781,12 @@ function HttpSettingsFields({
       </div>
 
       <div className={styles.settingsFieldGroup}>
-        <label htmlFor={urlId} className={styles.settingsLabel}>
-          URL
-        </label>
+        <div className={styles.settingsLabelRow}>
+          <label htmlFor={urlId} className={styles.settingsLabel}>
+            URL
+          </label>
+          {containsExpression(url) ? <ExpressionBadge /> : null}
+        </div>
         <input
           id={urlId}
           type="text"
@@ -787,7 +817,10 @@ function HttpSettingsFields({
 
       <div className={styles.settingsFieldGroup}>
         <div className={styles.settingsSubHeader}>
-          <span className={styles.settingsLabel}>Headers</span>
+          <span className={styles.settingsLabelRow}>
+            <span className={styles.settingsLabel}>Headers</span>
+            {headers.some((row) => containsExpression(row.value)) ? <ExpressionBadge /> : null}
+          </span>
           {editable ? (
             <button
               type="button"
@@ -893,7 +926,10 @@ function HttpSettingsFields({
 
       <div className={styles.settingsFieldGroup}>
         <div className={styles.settingsSubHeader}>
-          <span className={styles.settingsLabel}>Query parameters</span>
+          <span className={styles.settingsLabelRow}>
+            <span className={styles.settingsLabel}>Query parameters</span>
+            {queryRows.some((row) => containsExpression(row.value)) ? <ExpressionBadge /> : null}
+          </span>
           {editable ? (
             <button
               type="button"
@@ -999,9 +1035,12 @@ function HttpSettingsFields({
 
       {supportsBody ? (
         <div className={styles.settingsFieldGroup}>
-          <label htmlFor={bodyId} className={styles.settingsLabel}>
-            Body (JSON)
-          </label>
+          <div className={styles.settingsLabelRow}>
+            <label htmlFor={bodyId} className={styles.settingsLabel}>
+              Body (JSON)
+            </label>
+            {containsExpression(bodyText) ? <ExpressionBadge /> : null}
+          </div>
           <textarea
             id={bodyId}
             className={styles.settingsTextarea}
@@ -1480,6 +1519,13 @@ function StepSettingsForm({
           onUpdateParameters={onUpdateParameters}
           onLocalErrorChange={setChildError}
         />
+      ) : null}
+
+      {node.type === "set" || node.type === "if" || node.type === "httpRequest" ? (
+        <p className={styles.settingsHint}>
+          Insert data with {"{{ }}"}, e.g. {"{{ $json.body.email }}"} or{" "}
+          {'{{ $node["Step name"].json.field }}'}.
+        </p>
       ) : null}
     </>
   );

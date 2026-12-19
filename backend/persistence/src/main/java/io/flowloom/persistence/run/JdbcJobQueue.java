@@ -9,6 +9,9 @@ import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -67,7 +70,22 @@ public final class JdbcJobQueue {
 
   private static final String LOAD_CONTEXT_SQL =
       """
-      SELECT r.graph, ne.node_id, ne.input
+      SELECT r.id AS run_id,
+             COALESCE(r.started_at, r.created_at) AS started_at,
+             r.graph,
+             ne.node_id,
+             ne.input,
+             COALESCE(
+               (
+                 SELECT jsonb_object_agg(prev.node_id, prev.output)
+                 FROM node_executions prev
+                 WHERE prev.run_id = ne.run_id
+                   AND prev.status = 'succeeded'
+                   AND prev.id <> ne.id
+                   AND prev.output IS NOT NULL
+               ),
+               '{}'::jsonb
+             ) AS succeeded_outputs
       FROM node_executions ne
       JOIN workflow_runs r ON r.id = ne.run_id
       WHERE ne.id = :nodeExecutionId
@@ -291,6 +309,8 @@ public final class JdbcJobQueue {
         .sql(LOAD_CONTEXT_SQL)
         .param("nodeExecutionId", job.nodeExecutionId())
         .query((rs, rowNum) -> {
+          UUID runId = rs.getObject("run_id", UUID.class);
+          Instant startedAt = rs.getObject("started_at", OffsetDateTime.class).toInstant();
           WorkflowGraph graph = graphJson.fromJson(rs.getString("graph"));
           NodeId nodeId = new NodeId(rs.getString("node_id"));
           Node node =
@@ -299,7 +319,29 @@ public final class JdbcJobQueue {
                   .orElseThrow(
                       () -> new IllegalStateException("Node missing in snapshot: " + nodeId));
           Map<String, Object> input = mapCodec.fromJson(rs.getString("input"));
-          return new LoadedJobContext(node, input == null ? Map.of() : input);
+          Map<String, Object> succeededByNodeId =
+              mapCodec.fromJson(rs.getString("succeeded_outputs"));
+
+          Map<String, Map<String, Object>> nodeOutputs = new LinkedHashMap<>();
+          Map<String, Object> triggerOutput = Map.of();
+          if (succeededByNodeId != null) {
+            for (Node graphNode : graph.nodes()) {
+              Object rawOut = succeededByNodeId.get(graphNode.id().value());
+              if (rawOut instanceof Map<?, ?> rawMap) {
+                Map<String, Object> typedOut = new LinkedHashMap<>();
+                for (Map.Entry<?, ?> entry : rawMap.entrySet()) {
+                  typedOut.put(String.valueOf(entry.getKey()), entry.getValue());
+                }
+                nodeOutputs.put(graphNode.name(), typedOut);
+                if (graphNode.type().isTrigger() && triggerOutput.isEmpty()) {
+                  triggerOutput = typedOut;
+                }
+              }
+            }
+          }
+
+          return new LoadedJobContext(
+              node, input == null ? Map.of() : input, nodeOutputs, triggerOutput, runId, startedAt);
         })
         .single();
   }

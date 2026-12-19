@@ -307,4 +307,162 @@ class WorkerIntegrationTest {
       TimeZone.setDefault(previousTz);
     }
   }
+
+  @Test
+  void workerResolvesExpressionsAndFailsStepOnBadExpression() throws Exception {
+    Flyway.configure()
+        .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
+        .locations("classpath:db/migration")
+        .load()
+        .migrate();
+
+    DriverManagerDataSource ds =
+        new DriverManagerDataSource(
+            postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+
+    JdbcClient jdbcClient = JdbcClient.create(ds);
+    jdbcClient
+        .sql(
+            "TRUNCATE TABLE outbox_events, webhook_endpoints, jobs, node_executions, workflow_runs, workflows, invitations, refresh_tokens, members, workspaces, users")
+        .update();
+    DataSourceTransactionManager txManager = new DataSourceTransactionManager(ds);
+    WorkflowGraphJson graphJson = new WorkflowGraphJson();
+    JsonMapCodec mapCodec = new JsonMapCodec();
+
+    JdbcUserRepository userRepo = new JdbcUserRepository(jdbcClient);
+    JdbcWorkspaceRepository wsRepo = new JdbcWorkspaceRepository(jdbcClient);
+    JdbcWorkflowRepository wfRepo = new JdbcWorkflowRepository(jdbcClient, graphJson);
+    JdbcRunRepository runRepo = new JdbcRunRepository(jdbcClient, txManager, graphJson, mapCodec);
+
+    User alice =
+        userRepo.create(
+            new NewUser(EmailAddress.parse("expr-test@example.com"), "$argon2id$test", "Alice"));
+    Membership ws =
+        wsRepo.createWithOwner(
+            new NewWorkspace("Expr WS", WorkspaceSlug.parse("expr-ws")), alice.id());
+
+    WorkflowGraph goodGraph =
+        new WorkflowGraph(
+            List.of(
+                new Node(
+                    new NodeId("wh1"),
+                    NodeType.WEBHOOK_TRIGGER,
+                    "Webhook",
+                    Map.of(),
+                    new Position(0, 0)),
+                new Node(
+                    new NodeId("s1"),
+                    NodeType.SET,
+                    "Compute",
+                    Map.of(
+                        "values",
+                        Map.of(
+                            "greeting", "Hi {{ $json.body.name }}",
+                            "double", "{{ $json.body.amount * 2 }}"),
+                        "keepInput",
+                        false),
+                    new Position(200, 0))),
+            List.of(new Edge(new NodeId("wh1"), "main", new NodeId("s1"))));
+
+    WorkflowGraph badGraph =
+        new WorkflowGraph(
+            List.of(
+                new Node(
+                    new NodeId("wh1"),
+                    NodeType.WEBHOOK_TRIGGER,
+                    "Webhook",
+                    Map.of(),
+                    new Position(0, 0)),
+                new Node(
+                    new NodeId("s1"),
+                    NodeType.SET,
+                    "Broken Set",
+                    Map.of("values", Map.of("greeting", "{{ $json. }}"), "keepInput", false),
+                    new Position(200, 0))),
+            List.of(new Edge(new NodeId("wh1"), "main", new NodeId("s1"))));
+
+    Workflow goodWf =
+        wfRepo.create(
+            new NewWorkflow(ws.workspace().id(), "Good Expr Flow", goodGraph, alice.id()));
+    Workflow badWf =
+        wfRepo.create(new NewWorkflow(ws.workspace().id(), "Bad Expr Flow", badGraph, alice.id()));
+
+    Map<String, Object> webhookPayload =
+        Map.of(
+            "body", Map.of("name", "Dana", "amount", 250), "query", Map.of(), "headers", Map.of());
+    StartedRun goodRun =
+        runRepo.startWebhookRun(
+            ws.workspace().id(),
+            goodWf.id(),
+            goodGraph,
+            new NodeId("wh1"),
+            webhookPayload,
+            alice.id());
+    StartedRun badRun =
+        runRepo.startWebhookRun(
+            ws.workspace().id(),
+            badWf.id(),
+            badGraph,
+            new NodeId("wh1"),
+            webhookPayload,
+            alice.id());
+
+    TimeZone previousTz = TimeZone.getDefault();
+    ConfigurableApplicationContext ctx = null;
+    try {
+      ctx =
+          WorkerApplication.start(
+              "--spring.datasource.url=" + postgres.getJdbcUrl(),
+              "--spring.datasource.username=" + postgres.getUsername(),
+              "--spring.datasource.password=" + postgres.getPassword(),
+              "--flowloom.worker.threads=2",
+              "--flowloom.worker.poll-interval=50ms",
+              "--flowloom.worker.lease=10s",
+              "--flowloom.worker.heartbeat-interval=2s");
+
+      Instant deadline = Instant.now().plusSeconds(15);
+      WorkflowRunDetail goodDetail = null;
+      WorkflowRunDetail badDetail = null;
+      while (Instant.now().isBefore(deadline)) {
+        goodDetail = runRepo.findRun(ws.workspace().id(), goodWf.id(), goodRun.id()).orElseThrow();
+        badDetail = runRepo.findRun(ws.workspace().id(), badWf.id(), badRun.id()).orElseThrow();
+        boolean goodDone =
+            goodDetail.status() == RunStatus.SUCCEEDED || goodDetail.status() == RunStatus.FAILED;
+        boolean badDone =
+            badDetail.status() == RunStatus.SUCCEEDED || badDetail.status() == RunStatus.FAILED;
+        if (goodDone && badDone) {
+          break;
+        }
+        Thread.sleep(50);
+      }
+
+      assertNotNull(goodDetail);
+      assertEquals(RunStatus.SUCCEEDED, goodDetail.status());
+      NodeExecutionRecord setExec =
+          goodDetail.nodes().stream()
+              .filter(n -> n.nodeId().equals(new NodeId("s1")))
+              .findFirst()
+              .orElseThrow();
+      assertEquals("Hi Dana", setExec.output().get("greeting"));
+      assertEquals(500, ((Number) setExec.output().get("double")).intValue());
+
+      assertNotNull(badDetail);
+      assertEquals(RunStatus.FAILED, badDetail.status());
+      assertEquals("expression_error", badDetail.errorCode());
+      assertTrue(badDetail.errorMessage().contains("values.greeting"), badDetail.errorMessage());
+      NodeExecutionRecord badSetExec =
+          badDetail.nodes().stream()
+              .filter(n -> n.nodeId().equals(new NodeId("s1")))
+              .findFirst()
+              .orElseThrow();
+      assertEquals(NodeExecutionStatus.FAILED, badSetExec.status());
+      assertEquals("expression_error", badSetExec.errorCode());
+      assertEquals(1, badSetExec.attempt());
+    } finally {
+      if (ctx != null) {
+        ctx.close();
+      }
+      TimeZone.setDefault(previousTz);
+    }
+  }
 }
