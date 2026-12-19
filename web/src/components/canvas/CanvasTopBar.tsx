@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/Button";
 import { formatGraphError } from "@/lib/canvas/graph-error-text";
+import type { NodeSettingsProblem } from "@/lib/canvas/step-settings";
 import type { AutosaveStatus } from "@/lib/canvas/use-draft-autosave";
 import {
   formatRunStatus,
@@ -29,6 +30,7 @@ export interface CanvasTopBarProps {
   workflowName: string;
   revision: number;
   errors: GraphErrorResponse[];
+  settingsProblems?: NodeSettingsProblem[];
   autosaveStatus?: AutosaveStatus;
   onRetrySave?: () => void;
   onSelectErrorNode?: (nodeId: string) => void;
@@ -54,6 +56,7 @@ export function CanvasTopBar({
   workflowName,
   revision,
   errors,
+  settingsProblems = [],
   autosaveStatus = "idle",
   onRetrySave,
   onSelectErrorNode,
@@ -100,7 +103,7 @@ export function CanvasTopBar({
     };
   }, [problemsOpen]);
 
-  const errorCount = errors.length;
+  const errorCount = errors.length + settingsProblems.length;
   const statusText =
     errorCount === 0 ? "Ready" : `${errorCount} ${errorCount === 1 ? "problem" : "problems"}`;
 
@@ -212,6 +215,31 @@ export function CanvasTopBar({
                           <div className={styles.problemsPopoverItem}>
                             <span className={styles.problemDot} aria-hidden="true" />
                             <span>{message}</span>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                  {settingsProblems.map((problem) => {
+                    const label = `${problem.nodeName}: needs setup — ${problem.firstMessage}`;
+                    return (
+                      <li key={`setup-${problem.nodeId}`}>
+                        {onSelectErrorNode ? (
+                          <button
+                            type="button"
+                            className={styles.problemsPopoverItemButton}
+                            onClick={() => {
+                              setProblemsOpen(false);
+                              onSelectErrorNode(problem.nodeId);
+                            }}
+                          >
+                            <span className={styles.problemDot} aria-hidden="true" />
+                            <span>{label}</span>
+                          </button>
+                        ) : (
+                          <div className={styles.problemsPopoverItem}>
+                            <span className={styles.problemDot} aria-hidden="true" />
+                            <span>{label}</span>
                           </div>
                         )}
                       </li>

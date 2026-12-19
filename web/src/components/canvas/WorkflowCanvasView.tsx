@@ -50,6 +50,11 @@ import {
 } from "@/lib/canvas/editor-commands";
 import { graphToFlow, type FlowWorkflowNode } from "@/lib/canvas/graph-to-flow";
 import { applyRunToFlow } from "@/lib/canvas/run-to-flow";
+import {
+  collectSettingsProblems,
+  renameNodeInGraph,
+  updateNodeParameters,
+} from "@/lib/canvas/step-settings";
 import { useDraftAutosave } from "@/lib/canvas/use-draft-autosave";
 import { useRunPolling } from "@/lib/canvas/use-run-polling";
 import {
@@ -68,6 +73,7 @@ import { AddStepPanel, NODE_DRAG_MIME } from "./AddStepPanel";
 import { CanvasEditorContext } from "./CanvasEditorContext";
 import { CanvasTopBar } from "./CanvasTopBar";
 import { RunResultsPanel } from "./RunResultsPanel";
+import { StepSettingsPanel } from "./StepSettingsPanel";
 import { WorkflowNodeCard } from "./WorkflowNodeCard";
 import styles from "./WorkflowCanvas.module.css";
 
@@ -324,7 +330,7 @@ function CanvasAutoFit({
   return null;
 }
 
-function isEditableFocusTarget(target: EventTarget | null): boolean {
+export function isEditableFocusTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
     return false;
   }
@@ -332,7 +338,11 @@ function isEditableFocusTarget(target: EventTarget | null): boolean {
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable) {
     return true;
   }
-  return Boolean(target.closest('[role="dialog"], [role="menu"]'));
+  return Boolean(
+    target.closest(
+      '[role="dialog"], [role="menu"], [aria-label="Step settings"], [aria-label="Run results"]',
+    ),
+  );
 }
 
 export interface WorkflowCanvasViewProps {
@@ -372,6 +382,10 @@ export function WorkflowCanvasView({
     source: string;
     sourceOutput: string;
   } | null>(null);
+  const [panelFormError, setPanelFormError] = useState<{
+    nodeId: string;
+    message: string;
+  } | null>(null);
 
   const handleUnauthorized = useCallback(() => {
     router.replace("/auth/clear-session");
@@ -404,6 +418,25 @@ export function WorkflowCanvasView({
   const isEditable = canRun && !inRunView && autosaveStatus !== "conflict";
 
   const baseFlow = useMemo(() => graphToFlow(draftGraph, draftErrors), [draftErrors, draftGraph]);
+  const settingsProblemsMap = useMemo(() => {
+    const map = collectSettingsProblems(draftGraph.nodes);
+    if (!inRunView && panelFormError) {
+      const targetNode = draftGraph.nodes.find((n) => n.id === panelFormError.nodeId);
+      if (targetNode && !map.has(panelFormError.nodeId)) {
+        map.set(panelFormError.nodeId, {
+          nodeId: panelFormError.nodeId,
+          nodeName: targetNode.name,
+          firstMessage: panelFormError.message,
+          fields: { _form: panelFormError.message },
+        });
+      }
+    }
+    return map;
+  }, [draftGraph.nodes, inRunView, panelFormError]);
+  const settingsProblemsList = useMemo(
+    () => Array.from(settingsProblemsMap.values()),
+    [settingsProblemsMap],
+  );
   const manualTriggerPresent = useMemo(() => checkHasManualTrigger(draftGraph), [draftGraph]);
   const triggerPresent = useMemo(() => hasTriggerNode(draftGraph), [draftGraph]);
 
@@ -457,13 +490,17 @@ export function WorkflowCanvasView({
       }
       return {
         ...node,
+        data: {
+          ...node.data,
+          needsSetup: settingsProblemsMap.has(node.id),
+        },
         draggable: isEditable,
         connectable: isEditable,
         selectable: isEditable || inRunView,
         className,
       };
     });
-  }, [connectingFrom, draftGraph, inRunView, isEditable, runFlow.nodes]);
+  }, [connectingFrom, draftGraph, inRunView, isEditable, runFlow.nodes, settingsProblemsMap]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowWorkflowNode>(styledNodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(runFlow.edges);
@@ -579,6 +616,59 @@ export function WorkflowCanvasView({
     },
     [commitGraphEdit, draftGraph, isEditable],
   );
+
+  const handleRenameNode = useCallback(
+    (nodeId: string, name: string) => {
+      if (!isEditable) {
+        return;
+      }
+      const nextGraph = renameNodeInGraph(draftGraph, nodeId, name);
+      if (nextGraph !== draftGraph) {
+        commitGraphEdit(nextGraph);
+      }
+    },
+    [commitGraphEdit, draftGraph, isEditable],
+  );
+
+  const handleUpdateNodeParameters = useCallback(
+    (nodeId: string, parameters: Record<string, unknown>) => {
+      if (!isEditable) {
+        return;
+      }
+      const nextGraph = updateNodeParameters(draftGraph, nodeId, parameters);
+      commitGraphEdit(nextGraph);
+    },
+    [commitGraphEdit, draftGraph, isEditable],
+  );
+
+  const clearNodeSelection = useCallback(() => {
+    setNodes((prev) => prev.map((n) => (n.selected ? { ...n, selected: false } : n)));
+    setPanelFormError(null);
+  }, [setNodes]);
+
+  const handleFormErrorChange = useCallback((nodeId: string, firstError: string | null) => {
+    setPanelFormError((prev) => {
+      if (firstError === null) {
+        return prev?.nodeId === nodeId ? null : prev;
+      }
+      if (prev?.nodeId === nodeId && prev.message === firstError) {
+        return prev;
+      }
+      return { nodeId, message: firstError };
+    });
+  }, []);
+
+  const singleSelectedNode = useMemo(() => {
+    if (inRunView) {
+      return null;
+    }
+    const selected = nodes.filter((n) => n.selected);
+    if (selected.length !== 1) {
+      return null;
+    }
+    const targetId = selected[0]?.id;
+    return targetId ? (draftGraph.nodes.find((n) => n.id === targetId) ?? null) : null;
+  }, [draftGraph.nodes, inRunView, nodes]);
 
   const handleConnect = useCallback(
     (connection: Connection) => {
@@ -834,6 +924,7 @@ export function WorkflowCanvasView({
         workflowName={draftName}
         revision={revision}
         errors={draftErrors}
+        settingsProblems={settingsProblemsList}
         autosaveStatus={autosaveStatus}
         onRetrySave={() => {
           void retryAutosave();
@@ -1008,6 +1099,16 @@ export function WorkflowCanvasView({
             timedOut={pollTimedOut}
             selectedNodeId={selectedRunNodeId}
             onSelectNode={setSelectedRunNodeId}
+          />
+        ) : singleSelectedNode ? (
+          <StepSettingsPanel
+            node={singleSelectedNode}
+            allNodes={draftGraph.nodes}
+            editable={isEditable}
+            onClose={clearNodeSelection}
+            onRename={handleRenameNode}
+            onUpdateParameters={handleUpdateNodeParameters}
+            onFormErrorChange={handleFormErrorChange}
           />
         ) : null}
       </div>

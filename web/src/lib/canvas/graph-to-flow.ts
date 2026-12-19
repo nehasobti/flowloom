@@ -57,6 +57,7 @@ export interface WorkflowNodeData extends Record<string, unknown> {
   isTrigger: boolean;
   outputs: readonly string[];
   errors: GraphErrorResponse[];
+  needsSetup?: boolean;
   runState?: NodeRunVisualState;
 }
 

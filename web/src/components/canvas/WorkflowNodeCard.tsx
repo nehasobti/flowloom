@@ -156,6 +156,10 @@ export function WorkflowNodeCard({ id, data, selected }: NodeProps<FlowWorkflowN
         ) : null}
       </div>
 
+      {!runState && data.needsSetup ? (
+        <span className={styles.needsSetupTag}>Needs setup</span>
+      ) : null}
+
       {isBranching ? (
         <div className={styles.branchPorts}>
           {data.outputs.map((port, idx) => (
