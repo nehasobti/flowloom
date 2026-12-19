@@ -48,12 +48,105 @@ export function inferValueKind(value: unknown): ValueKind {
   return "text";
 }
 
+export const UNCLOSED_EXPRESSION_ERROR = "Close the expression with }}";
+
+function findClosingBraces(text: string, exprStart: number): number {
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = exprStart; i < text.length; i++) {
+    const ch = text[i]!;
+    if (quote !== null) {
+      if (ch === "\\" && i + 1 < text.length) {
+        i++;
+        continue;
+      }
+      if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      continue;
+    }
+    if (ch === "{") {
+      depth++;
+      continue;
+    }
+    if (ch === "}") {
+      if (depth > 0) {
+        depth--;
+        continue;
+      }
+      if (i + 1 < text.length && text[i + 1] === "}") {
+        return i;
+      }
+    }
+  }
+  return -1;
+}
+
+export function hasUnclosedExpression(text: string): boolean {
+  let cursor = 0;
+  while (cursor < text.length) {
+    const open = text.indexOf("{{", cursor);
+    if (open < 0) {
+      return false;
+    }
+    const close = findClosingBraces(text, open + 2);
+    if (close < 0) {
+      return true;
+    }
+    cursor = close + 2;
+  }
+  return false;
+}
+
+export function containsExpression(text: string): boolean {
+  const open = text.indexOf("{{");
+  if (open < 0) {
+    return false;
+  }
+  return findClosingBraces(text, open + 2) >= 0;
+}
+
+export function isSingleExpression(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{{") || !trimmed.endsWith("}}")) {
+    return false;
+  }
+  const close = findClosingBraces(trimmed, 2);
+  if (close !== trimmed.length - 2) {
+    return false;
+  }
+  return trimmed.slice(2, close).trim().length > 0;
+}
+
+function containsUnclosedExpressionInJson(value: unknown): boolean {
+  if (typeof value === "string") {
+    return hasUnclosedExpression(value);
+  }
+  if (Array.isArray(value)) {
+    return value.some((item) => containsUnclosedExpressionInJson(item));
+  }
+  if (isPlainObject(value)) {
+    return Object.values(value).some((v) => containsUnclosedExpressionInJson(v));
+  }
+  return false;
+}
+
 export function formatValueForInput(value: unknown, kind: ValueKind): string {
   if (kind === "boolean") {
     return value === true ? "true" : "false";
   }
   if (kind === "number") {
-    return typeof value === "number" && Number.isFinite(value) ? String(value) : "";
+    if (typeof value === "number" && Number.isFinite(value)) {
+      return String(value);
+    }
+    if (typeof value === "string" && isSingleExpression(value)) {
+      return value;
+    }
+    return "";
   }
   if (value === undefined || value === null) {
     return "";
@@ -65,6 +158,9 @@ export type ParseTypedValueResult =
   { ok: true; value: string | number | boolean } | { ok: false; error: string };
 
 export function parseTypedValue(raw: string, kind: ValueKind): ParseTypedValueResult {
+  if (kind !== "boolean" && hasUnclosedExpression(raw)) {
+    return { ok: false, error: UNCLOSED_EXPRESSION_ERROR };
+  }
   if (kind === "text") {
     return { ok: true, value: raw };
   }
@@ -74,6 +170,9 @@ export function parseTypedValue(raw: string, kind: ValueKind): ParseTypedValueRe
   const trimmed = raw.trim();
   if (trimmed.length === 0) {
     return { ok: false, error: "Enter a number" };
+  }
+  if (isSingleExpression(trimmed)) {
+    return { ok: true, value: raw };
   }
   const parsed = Number(trimmed);
   if (!Number.isFinite(parsed)) {
@@ -196,7 +295,7 @@ export function validateStepSettings(
         errors.values = "Add at least one value";
       } else {
         const seenKeys = new Set<string>();
-        for (const [key] of entries) {
+        for (const [key, val] of entries) {
           const trimmedKey = key.trim();
           if (trimmedKey.length === 0) {
             errors.values = "Every value needs a key";
@@ -207,6 +306,10 @@ export function validateStepSettings(
             break;
           }
           seenKeys.add(trimmedKey);
+          if (typeof val === "string" && hasUnclosedExpression(val)) {
+            errors.values = UNCLOSED_EXPRESSION_ERROR;
+            break;
+          }
         }
       }
     }
@@ -235,8 +338,12 @@ export function validateStepSettings(
         "value" in parameters && parameters.value !== undefined && parameters.value !== null;
       if (!hasValue) {
         errors.value = "Enter a value";
+      } else if (typeof parameters.value === "string" && hasUnclosedExpression(parameters.value)) {
+        errors.value = UNCLOSED_EXPRESSION_ERROR;
       } else if (rawOperator === "greaterThan" || rawOperator === "lessThan") {
-        if (typeof parameters.value !== "number" || !Number.isFinite(parameters.value)) {
+        const isNumber = typeof parameters.value === "number" && Number.isFinite(parameters.value);
+        const isExpr = typeof parameters.value === "string" && isSingleExpression(parameters.value);
+        if (!isNumber && !isExpr) {
           errors.value = "Enter a number";
         }
       }
@@ -256,7 +363,9 @@ export function validateStepSettings(
   const rawUrl = parameters.url;
   if (typeof rawUrl !== "string" || rawUrl.trim().length === 0) {
     errors.url = "Enter a URL";
-  } else {
+  } else if (hasUnclosedExpression(rawUrl)) {
+    errors.url = UNCLOSED_EXPRESSION_ERROR;
+  } else if (!containsExpression(rawUrl)) {
     const trimmedUrl = rawUrl.trim();
     try {
       const parsed = new URL(trimmedUrl);
@@ -286,6 +395,10 @@ export function validateStepSettings(
           errors.headers = "Header values must be text";
           break;
         }
+        if (hasUnclosedExpression(val)) {
+          errors.headers = UNCLOSED_EXPRESSION_ERROR;
+          break;
+        }
       }
     }
   }
@@ -303,6 +416,10 @@ export function validateStepSettings(
           errors.query = "Query values must be text, number, or true/false";
           break;
         }
+        if (typeof val === "string" && hasUnclosedExpression(val)) {
+          errors.query = UNCLOSED_EXPRESSION_ERROR;
+          break;
+        }
       }
     }
   }
@@ -310,6 +427,8 @@ export function validateStepSettings(
   if ("body" in parameters && parameters.body !== undefined && parameters.body !== null) {
     if (!BODY_HTTP_METHODS.has(method)) {
       errors.body = "Body is only allowed for POST, PUT, or PATCH";
+    } else if (containsUnclosedExpressionInJson(parameters.body)) {
+      errors.body = UNCLOSED_EXPRESSION_ERROR;
     }
   }
 

@@ -552,4 +552,96 @@ class JdbcJobQueueTest {
       assertTrue(!payload.contains("fail-secret"), "Outbox leaked input: " + payload);
     }
   }
+
+  @Test
+  void loadContextReturnsSucceededNodeOutputsTriggerOutputAndRunMetadata() {
+    WorkflowGraph graph =
+        new WorkflowGraph(
+            List.of(
+                new Node(
+                    new NodeId("wh1"),
+                    NodeType.WEBHOOK_TRIGGER,
+                    "Webhook",
+                    Map.of(),
+                    new Position(0, 0)),
+                new Node(
+                    new NodeId("s1"),
+                    NodeType.SET,
+                    "Step One",
+                    Map.of("values", Map.of("tag", "vip")),
+                    new Position(100, 0)),
+                new Node(
+                    new NodeId("s2"),
+                    NodeType.SET,
+                    "Step Two",
+                    Map.of("values", Map.of("done", true)),
+                    new Position(200, 0))),
+            List.of(
+                new Edge(new NodeId("wh1"), "main", new NodeId("s1")),
+                new Edge(new NodeId("s1"), "main", new NodeId("s2"))));
+    Workflow wf = createWorkflow(graph);
+
+    // Start an unrelated run first and finish its queued step so outputs never bleed across runs.
+    StartedRun otherRun =
+        runRepository.startWebhookRun(
+            ws.workspace().id(),
+            wf.id(),
+            graph,
+            new NodeId("wh1"),
+            Map.of("body", Map.of("name", "Other")),
+            alice.id());
+    ClaimedJob otherTrigger = jobQueue.claim("worker-1", Duration.ofSeconds(30)).orElseThrow();
+    assertEquals(otherRun.id().value(), otherTrigger.runId());
+    jobQueue.completeSuccess(otherTrigger, "main", Map.of("body", Map.of("name", "Other")));
+    ClaimedJob otherS1 = jobQueue.claim("worker-1", Duration.ofSeconds(30)).orElseThrow();
+    assertEquals(otherRun.id().value(), otherS1.runId());
+    jobQueue.completeFailure(otherS1, "stop", "stop other run", false);
+
+    // Start the target run.
+    StartedRun targetRun =
+        runRepository.startWebhookRun(
+            ws.workspace().id(),
+            wf.id(),
+            graph,
+            new NodeId("wh1"),
+            Map.of("body", Map.of("name", "Dana", "amount", 250L)),
+            alice.id());
+
+    ClaimedJob claimed = jobQueue.claim("worker-1", Duration.ofSeconds(30)).orElseThrow();
+    assertEquals(targetRun.id().value(), claimed.runId());
+    assertEquals(new NodeId("wh1"), claimed.nodeId());
+
+    // At the trigger itself, no prior node has succeeded yet.
+    LoadedJobContext triggerCtx = jobQueue.loadContext(claimed);
+    assertEquals(targetRun.id().value(), triggerCtx.runId());
+    assertNotNull(triggerCtx.runStartedAt());
+    assertEquals(Map.of(), triggerCtx.nodeOutputs());
+    assertEquals(Map.of(), triggerCtx.triggerOutput());
+
+    Map<String, Object> webhookOutput = Map.of("body", Map.of("name", "Dana", "amount", 250L));
+    jobQueue.completeSuccess(claimed, "main", webhookOutput);
+
+    // Claim s1 ("Step One")
+    ClaimedJob s1Job = jobQueue.claim("worker-1", Duration.ofSeconds(30)).orElseThrow();
+    assertEquals(new NodeId("s1"), s1Job.nodeId());
+    LoadedJobContext s1Ctx = jobQueue.loadContext(s1Job);
+    assertEquals(targetRun.id().value(), s1Ctx.runId());
+    assertEquals(webhookOutput, s1Ctx.triggerOutput());
+    assertEquals(Map.of("Webhook", webhookOutput), s1Ctx.nodeOutputs());
+
+    Map<String, Object> s1Output =
+        Map.of("body", Map.of("name", "Dana", "amount", 250L), "tag", "vip");
+    jobQueue.completeSuccess(s1Job, "main", s1Output);
+
+    // Claim s2 ("Step Two")
+    ClaimedJob s2Job = jobQueue.claim("worker-1", Duration.ofSeconds(30)).orElseThrow();
+    assertEquals(new NodeId("s2"), s2Job.nodeId());
+    LoadedJobContext s2Ctx = jobQueue.loadContext(s2Job);
+    assertEquals(targetRun.id().value(), s2Ctx.runId());
+    assertNotNull(s2Ctx.runStartedAt());
+    assertEquals(webhookOutput, s2Ctx.triggerOutput());
+    assertEquals(2, s2Ctx.nodeOutputs().size());
+    assertEquals(webhookOutput, s2Ctx.nodeOutputs().get("Webhook"));
+    assertEquals(s1Output, s2Ctx.nodeOutputs().get("Step One"));
+  }
 }

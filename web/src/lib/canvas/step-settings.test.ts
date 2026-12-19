@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   collectSettingsProblems,
+  containsExpression,
   formatValueForInput,
+  hasUnclosedExpression,
   inferValueKind,
+  isSingleExpression,
   parseTimeoutSeconds,
   parseTypedValue,
   renameNodeInGraph,
@@ -185,5 +188,66 @@ describe("step-settings", () => {
     ]);
     expect(problems.size).toBe(1);
     expect(problems.get("n3")?.firstMessage).toBe("Enter a field name");
+  });
+
+  it("detects expressions, single expressions, and unclosed expressions", () => {
+    expect(containsExpression("Hi {{ $json.name }}")).toBe(true);
+    expect(containsExpression("plain text")).toBe(false);
+    expect(containsExpression("Hi {{ $json.name")).toBe(false);
+
+    expect(isSingleExpression("{{ $json.amount * 2 }}")).toBe(true);
+    expect(isSingleExpression("  {{ { a: 1 } }}  ")).toBe(true);
+    expect(isSingleExpression("Hi {{ $json.amount }}")).toBe(false);
+    expect(isSingleExpression("{{ a }} {{ b }}")).toBe(false);
+    expect(isSingleExpression("{{ }}")).toBe(false);
+
+    expect(hasUnclosedExpression("Hi {{ $json.x")).toBe(true);
+    expect(hasUnclosedExpression("{{ $json.a }} and {{ $json.b")).toBe(true);
+    expect(hasUnclosedExpression("{{ { a: { b: 1 } } }}")).toBe(false);
+    expect(hasUnclosedExpression('{{ "}}" }}')).toBe(false);
+    expect(hasUnclosedExpression("plain")).toBe(false);
+  });
+
+  it("allows single expression in number fields and rejects unclosed expressions", () => {
+    expect(parseTypedValue("{{ $json.amount * 2 }}", "number")).toEqual({
+      ok: true,
+      value: "{{ $json.amount * 2 }}",
+    });
+    expect(parseTypedValue("Hi {{ $json.x", "text")).toEqual({
+      ok: false,
+      error: "Close the expression with }}",
+    });
+    expect(parseTypedValue("{{ $json.x", "number")).toEqual({
+      ok: false,
+      error: "Close the expression with }}",
+    });
+
+    expect(
+      validateStepSettings("if", {
+        path: "score",
+        operator: "greaterThan",
+        value: "{{ $json.threshold }}",
+      }),
+    ).toEqual({});
+    expect(
+      validateStepSettings("set", {
+        values: { greeting: "Hi {{ $json.x" },
+        keepInput: true,
+      }).values,
+    ).toBe("Close the expression with }}");
+    expect(
+      validateStepSettings("httpRequest", {
+        method: "POST",
+        url: "https://api.example.com/users/{{ $json.id }}",
+        headers: { Authorization: "Bearer {{ $json.tok" },
+      }).headers,
+    ).toBe("Close the expression with }}");
+    expect(
+      validateStepSettings("httpRequest", {
+        method: "POST",
+        url: "https://api.example.com/{{ $json.id }}",
+        body: { nested: ["{{ $json.x"] },
+      }).body,
+    ).toBe("Close the expression with }}");
   });
 });

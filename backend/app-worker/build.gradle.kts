@@ -9,6 +9,7 @@ dependencies {
   implementation(project(":nodes-core"))
   implementation(project(":node-sdk"))
   implementation(project(":engine-core"))
+  implementation(project(":expression"))
   implementation(libs.spring.boot.starter.jdbc)
   implementation(libs.spring.boot.starter.flyway)
   implementation(libs.jackson.databind)

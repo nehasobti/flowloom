@@ -487,4 +487,44 @@ describe("StepSettingsPanel", () => {
       expect(alertText).not.toContain("/api/v1/hooks");
     });
   });
+
+  it("shows fx badge when a field contains an expression, reports unclosed expression, and shows help line", () => {
+    const onUpdateParameters = vi.fn();
+    const onFormErrorChange = vi.fn();
+    const setNode = makeNode({
+      id: "s1",
+      type: "set",
+      name: "Set",
+      parameters: { values: { greeting: "Hello" }, keepInput: true },
+    });
+
+    render(
+      <StepSettingsPanel
+        node={setNode}
+        allNodes={[setNode]}
+        editable={true}
+        onClose={vi.fn()}
+        onRename={vi.fn()}
+        onUpdateParameters={onUpdateParameters}
+        onFormErrorChange={onFormErrorChange}
+      />,
+    );
+
+    expect(screen.queryByLabelText("Uses an expression")).toBeNull();
+    expect(
+      screen.getByText(/Insert data with \{\{ \}\}, e\.g\. \{\{ \$json\.body\.email \}\}/),
+    ).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Value 1 value"), {
+      target: { value: "Hi {{ $json.body.name }}" },
+    });
+    expect(screen.getByLabelText("Uses an expression")).toBeTruthy();
+    expect(onFormErrorChange).toHaveBeenLastCalledWith("s1", null);
+
+    fireEvent.change(screen.getByLabelText("Value 1 value"), {
+      target: { value: "Hi {{ $json.x" },
+    });
+    expect(screen.getByText("Close the expression with }}")).toBeTruthy();
+    expect(onFormErrorChange).toHaveBeenLastCalledWith("s1", "Close the expression with }}");
+  });
 });
