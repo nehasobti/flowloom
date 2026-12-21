@@ -118,6 +118,19 @@ describe("expression-suggest", () => {
     );
   });
 
+  it("offers .json right after inserting a step name instead of functions", () => {
+    const text = '{{ $node["Manual trigger"] }}';
+    const cursorAfterBracket = '{{ $node["Manual trigger"]'.length;
+    const ctx = getSuggestionContext(text, cursorAfterBracket)!;
+    expect(ctx.kind).toBe("nodeJson");
+    const list = buildSuggestions(ctx, SAMPLE_SOURCES);
+    expect(list.map((s) => s.label)).toEqual([".json"]);
+
+    const applied = applySuggestion(text, ctx, list[0]!);
+    expect(applied.text).toBe('{{ $node["Manual trigger"].json }}');
+    expect(applied.cursor).toBe('{{ $node["Manual trigger"].json'.length);
+  });
+
   it("suggests top-level and nested fields from $json and $node outputs without leaking values", () => {
     const topCtx = getSuggestionContext("{{ $json.", 9)!;
     expect(topCtx.kind).toBe("field");

@@ -61,6 +61,8 @@ Live expression syntax checks (`POST /api/v1/expressions/validate`), save/run-ti
 
 Expression autocomplete suggestions (`GET /api/v1/expressions/functions`, plain combobox listbox, and run-sample field discovery) are documented in [ADR 0027](docs/adr/0027-expression-suggestions.md).
 
+Server-side live expression preview (`POST .../runs/{runId}/preview` and shared `TemplateResolver`) is documented in [ADR 0028](docs/adr/0028-expression-preview.md).
+
 ## Delivery order
 
 2026-12-18: the build order changed to product screens first. Every task from now on must change something visible in the app; the editor's first slice (workflows page, canvas, run button and results, step editing, settings forms) comes next, and the rest of the expression work (type checker, validation endpoint, expressions in node fields) follows it. Reason: after 20 tasks the app showed only sign-up, workspaces and invites, although workflows could already run through the API.

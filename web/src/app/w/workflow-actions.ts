@@ -8,6 +8,7 @@ import {
   listExpressionFunctions,
   listWebhooks,
   listWorkspaces,
+  previewExpressions,
   saveWorkflowDraft,
   validateExpressions,
   type WebhookEndpointSummary,
@@ -19,6 +20,7 @@ import {
   isUuid,
   type CreateWorkflowActionState,
   type ExpressionFunctionInfo,
+  type ExpressionPreviewItem,
   type ExpressionValidationItem,
   type SaveWorkflowDraftInput,
   type WorkflowResponse,
@@ -306,6 +308,68 @@ export async function listExpressionFunctionsAction(): Promise<ListExpressionFun
   }
   if (result.kind === "unauthorized") {
     return { ok: false, kind: "unauthorized" };
+  }
+  return { ok: false, kind: "unavailable" };
+}
+
+export type PreviewExpressionsActionResult =
+  | { ok: true; results: ExpressionPreviewItem[] }
+  | { ok: false; kind: "invalid" | "unauthorized" | "forbidden" | "not_found" | "unavailable" };
+
+export async function previewExpressionsAction(
+  workspaceSlug: string,
+  workflowId: string,
+  runId: string,
+  nodeId: string,
+  texts: string[],
+): Promise<PreviewExpressionsActionResult> {
+  if (!isUuid(workflowId) || !isUuid(runId) || nodeId.trim().length === 0) {
+    return { ok: false, kind: "invalid" };
+  }
+  if (!Array.isArray(texts) || texts.length === 0) {
+    return { ok: true, results: [] };
+  }
+
+  const accessToken = (await cookies()).get(ACCESS_TOKEN_COOKIE)?.value;
+  if (!accessToken) {
+    return { ok: false, kind: "unauthorized" };
+  }
+
+  const workspacesResult = await listWorkspaces(accessToken);
+  if (workspacesResult.kind === "unauthorized") {
+    return { ok: false, kind: "unauthorized" };
+  }
+  if (workspacesResult.kind !== "ok") {
+    return { ok: false, kind: "unavailable" };
+  }
+
+  const workspace = workspacesResult.data.find((w) => w.slug === workspaceSlug);
+  if (!workspace) {
+    return { ok: false, kind: "forbidden" };
+  }
+
+  const result = await previewExpressions(
+    accessToken,
+    workspace.id,
+    workflowId,
+    runId,
+    nodeId,
+    texts,
+  );
+  if (result.kind === "ok") {
+    return { ok: true, results: result.data };
+  }
+  if (result.kind === "unauthorized") {
+    return { ok: false, kind: "unauthorized" };
+  }
+  if (result.kind === "forbidden") {
+    return { ok: false, kind: "forbidden" };
+  }
+  if (result.kind === "notFound") {
+    return { ok: false, kind: "not_found" };
+  }
+  if (result.kind === "invalid") {
+    return { ok: false, kind: "invalid" };
   }
   return { ok: false, kind: "unavailable" };
 }

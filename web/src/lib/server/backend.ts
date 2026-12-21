@@ -9,6 +9,7 @@ import type {
 } from "@/lib/run-types";
 import type {
   ExpressionFunctionInfo,
+  ExpressionPreviewItem,
   ExpressionSyntaxError,
   ExpressionValidationItem,
   GraphErrorResponse,
@@ -1446,6 +1447,74 @@ export async function listExpressionFunctions(
   }
   if (response.status === 401) {
     return { kind: "unauthorized" };
+  }
+  return { kind: "unavailable" };
+}
+
+function parseExpressionPreviewResults(body: unknown): ExpressionPreviewItem[] | null {
+  if (!isRecord(body) || !Array.isArray(body.results)) {
+    return null;
+  }
+  const results: ExpressionPreviewItem[] = [];
+  for (const item of body.results) {
+    if (!isRecord(item) || typeof item.ok !== "boolean") {
+      return null;
+    }
+    if (item.ok) {
+      results.push({ ok: true, value: item.value ?? null });
+    } else if (typeof item.message === "string") {
+      results.push({ ok: false, message: item.message });
+    } else {
+      return null;
+    }
+  }
+  return results;
+}
+
+export async function previewExpressions(
+  accessToken: string,
+  workspaceId: string,
+  workflowId: string,
+  runId: string,
+  nodeId: string,
+  texts: readonly string[],
+  fetchImpl: FetchLike = globalThis.fetch,
+  baseUrl: string = getApiBaseUrl(),
+): Promise<BackendResult<ExpressionPreviewItem[]>> {
+  let response: Response;
+  try {
+    response = await fetchImpl(
+      `${baseUrl}/api/v1/workspaces/${encodeURIComponent(workspaceId)}/workflows/${encodeURIComponent(workflowId)}/runs/${encodeURIComponent(runId)}/preview`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ nodeId, texts }),
+        cache: "no-store",
+      },
+    );
+  } catch {
+    return { kind: "unavailable" };
+  }
+
+  if (response.status === 200) {
+    const parsed = parseExpressionPreviewResults(await readJsonSafely(response));
+    return parsed ? { kind: "ok", data: parsed } : { kind: "unavailable" };
+  }
+  if (response.status === 400) {
+    return { kind: "invalid" };
+  }
+  if (response.status === 401) {
+    return { kind: "unauthorized" };
+  }
+  if (response.status === 403) {
+    return { kind: "forbidden" };
+  }
+  if (response.status === 404) {
+    return { kind: "notFound" };
   }
   return { kind: "unavailable" };
 }
