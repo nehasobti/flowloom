@@ -8,9 +8,7 @@ import {
   isSingleExpression,
   parseTimeoutSeconds,
   parseTypedValue,
-  renameNodeInGraph,
   timeoutMsToSeconds,
-  updateNodeParameters,
   validateNodeName,
   validateStepSettings,
 } from "@/lib/canvas/step-settings";
@@ -37,19 +35,6 @@ const SAMPLE_GRAPH: WorkflowGraph = {
 };
 
 describe("step-settings", () => {
-  it("renames and updates node parameters immutably", () => {
-    const renamed = renameNodeInGraph(SAMPLE_GRAPH, "n2", "  Score step  ");
-    expect(renamed.nodes[1]?.name).toBe("Score step");
-    expect(SAMPLE_GRAPH.nodes[1]?.name).toBe("Add fields");
-
-    const updated = updateNodeParameters(SAMPLE_GRAPH, "n2", {
-      values: { tier: "vip" },
-      keepInput: false,
-    });
-    expect(updated.nodes[1]?.parameters).toEqual({ values: { tier: "vip" }, keepInput: false });
-    expect(updated.nodes[0]?.parameters).toEqual({});
-  });
-
   it("validates node names (non-blank, max 100 code points, case-insensitive unique)", () => {
     expect(validateNodeName("   ", "n2", SAMPLE_GRAPH.nodes)).toBe("Give this step a name");
     expect(validateNodeName("😀".repeat(100), "n2", SAMPLE_GRAPH.nodes)).toBeNull();

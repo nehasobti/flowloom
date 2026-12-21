@@ -1,5 +1,5 @@
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CanvasTopBar } from "./CanvasTopBar";
 
 afterEach(cleanup);
@@ -74,5 +74,113 @@ describe("CanvasTopBar", () => {
     const disabledRun = screen.getByRole("button", { name: "Run" }) as HTMLButtonElement;
     expect(disabledRun.disabled).toBe(true);
     expect(disabledRun.parentElement?.getAttribute("title")).toBe("Add a trigger to run from here");
+  });
+
+  it("shows Undo/Redo buttons with titles and disabled states for editors, hides for viewers, and disables in run view or conflict", () => {
+    const onUndo = vi.fn();
+    const onRedo = vi.fn();
+
+    // Viewer (canRun=false): hidden
+    const { rerender } = render(
+      <CanvasTopBar
+        workspaceSlug="acme"
+        workflowName="Flow"
+        revision={1}
+        errors={[]}
+        canRun={false}
+        canUndo={true}
+        canRedo={true}
+        undoLabel="Move step"
+        redoLabel="Rename step"
+        onUndo={onUndo}
+        onRedo={onRedo}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Redo" })).toBeNull();
+
+    // Editor with nothing to undo/redo: disabled with generic titles
+    rerender(
+      <CanvasTopBar
+        workspaceSlug="acme"
+        workflowName="Flow"
+        revision={1}
+        errors={[]}
+        canRun={true}
+        canUndo={false}
+        canRedo={false}
+        onUndo={onUndo}
+        onRedo={onRedo}
+      />,
+    );
+    const undoEmpty = screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
+    const redoEmpty = screen.getByRole("button", { name: "Redo" }) as HTMLButtonElement;
+    expect(undoEmpty.disabled).toBe(true);
+    expect(redoEmpty.disabled).toBe(true);
+    expect(undoEmpty.getAttribute("title")).toBe("Undo");
+    expect(redoEmpty.getAttribute("title")).toBe("Redo");
+
+    // Editor with undo/redo available: enabled with action labels in title
+    rerender(
+      <CanvasTopBar
+        workspaceSlug="acme"
+        workflowName="Flow"
+        revision={1}
+        errors={[]}
+        canRun={true}
+        canUndo={true}
+        canRedo={true}
+        undoLabel="Move step"
+        redoLabel="Rename step"
+        onUndo={onUndo}
+        onRedo={onRedo}
+      />,
+    );
+    const undoReady = screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement;
+    const redoReady = screen.getByRole("button", { name: "Redo" }) as HTMLButtonElement;
+    expect(undoReady.disabled).toBe(false);
+    expect(redoReady.disabled).toBe(false);
+    expect(undoReady.getAttribute("title")).toBe("Undo Move step");
+    expect(redoReady.getAttribute("title")).toBe("Redo Rename step");
+    fireEvent.click(undoReady);
+    fireEvent.click(redoReady);
+    expect(onUndo).toHaveBeenCalledTimes(1);
+    expect(onRedo).toHaveBeenCalledTimes(1);
+
+    // Run view: disabled
+    rerender(
+      <CanvasTopBar
+        workspaceSlug="acme"
+        workflowName="Flow"
+        revision={1}
+        errors={[]}
+        canRun={true}
+        activeRunId="run-1"
+        canUndo={true}
+        canRedo={true}
+        undoLabel="Move step"
+        redoLabel="Rename step"
+      />,
+    );
+    expect((screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Redo" }) as HTMLButtonElement).disabled).toBe(true);
+
+    // Conflict: disabled
+    rerender(
+      <CanvasTopBar
+        workspaceSlug="acme"
+        workflowName="Flow"
+        revision={1}
+        errors={[]}
+        canRun={true}
+        autosaveStatus="conflict"
+        canUndo={true}
+        canRedo={true}
+        undoLabel="Move step"
+        redoLabel="Rename step"
+      />,
+    );
+    expect((screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Redo" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

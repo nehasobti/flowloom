@@ -36,26 +36,32 @@ import {
   DEFAULT_NODE_HEIGHT,
   DEFAULT_NODE_WIDTH,
   GRID_SIZE,
-  addEdgeToGraph,
   addNodeToGraph,
   computeNewNodePosition,
-  deleteSelectionFromGraph,
+  computePositionMoves,
   duplicateNodeInGraph,
   edgeIdentityKey,
+  findAutoConnectEdge,
   hasTriggerNode,
   snapPositionToGrid,
-  tryAutoConnectNewNode,
-  updateNodePositionsInGraph,
   type NodeBoxSize,
 } from "@/lib/canvas/editor-commands";
+import {
+  AddEdgeCommand,
+  AddNodesCommand,
+  BatchCommand,
+  MoveNodesCommand,
+  UpdateStepCommand,
+  deleteSelectionCommand,
+  removeNodesCommand,
+  renameStepCommand,
+  type EditorCommand,
+} from "@/lib/canvas/history";
 import { graphToFlow, type FlowWorkflowNode } from "@/lib/canvas/graph-to-flow";
 import { applyRunToFlow } from "@/lib/canvas/run-to-flow";
-import {
-  collectSettingsProblems,
-  renameNodeInGraph,
-  updateNodeParameters,
-} from "@/lib/canvas/step-settings";
+import { collectSettingsProblems } from "@/lib/canvas/step-settings";
 import { useDraftAutosave } from "@/lib/canvas/use-draft-autosave";
+import { useEditorHistory } from "@/lib/canvas/use-editor-history";
 import { useRunPolling } from "@/lib/canvas/use-run-polling";
 import {
   hasManualTrigger as checkHasManualTrigger,
@@ -371,6 +377,8 @@ export function WorkflowCanvasView({
 
   const [draftName] = useState<string>(workflow.name);
   const [draftGraph, setDraftGraph] = useState<WorkflowGraph>(workflow.graph);
+  const draftGraphRef = useRef<WorkflowGraph>(workflow.graph);
+  const [historyRevision, setHistoryRevision] = useState(0);
   const [draftErrors, setDraftErrors] = useState<GraphErrorResponse[]>(workflow.errors);
 
   const [runs, setRuns] = useState<RunSummaryResponse[]>(initialRuns);
@@ -437,6 +445,16 @@ export function WorkflowCanvasView({
   });
 
   const isEditable = canRun && !inRunView && autosaveStatus !== "conflict";
+
+  const {
+    canUndo,
+    canRedo,
+    undoLabel,
+    redoLabel,
+    execute: executeHistoryCommand,
+    undo: undoHistoryCommand,
+    redo: redoHistoryCommand,
+  } = useEditorHistory();
 
   const baseFlow = useMemo(() => graphToFlow(draftGraph, draftErrors), [draftErrors, draftGraph]);
   const settingsProblemsMap = useMemo(() => {
@@ -563,9 +581,14 @@ export function WorkflowCanvasView({
   const userMovedRef = useRef(false);
   const [readyToShow, setReadyToShow] = useState(isEmpty);
 
-  const commitGraphEdit = useCallback(
-    (nextGraph: WorkflowGraph, selectNodeId?: string) => {
+  const execute = useCallback(
+    (command: EditorCommand, selectNodeId?: string) => {
+      if (!isEditable) {
+        return;
+      }
       userMovedRef.current = true;
+      const nextGraph = executeHistoryCommand(draftGraphRef.current, command);
+      draftGraphRef.current = nextGraph;
       setDraftGraph(nextGraph);
       markChanged({ name: draftName, graph: nextGraph });
       if (selectNodeId) {
@@ -579,8 +602,46 @@ export function WorkflowCanvasView({
         });
       }
     },
+    [draftName, executeHistoryCommand, isEditable, markChanged, setNodes],
+  );
+
+  const applyUndoOrRedoGraph = useCallback(
+    (nextGraph: WorkflowGraph) => {
+      userMovedRef.current = true;
+      draftGraphRef.current = nextGraph;
+      setDraftGraph(nextGraph);
+      setHistoryRevision((n) => n + 1);
+      markChanged({ name: draftName, graph: nextGraph });
+      const validIds = new Set(nextGraph.nodes.map((n) => n.id));
+      setNodes((prev) =>
+        prev.map((n) => (n.selected && !validIds.has(n.id) ? { ...n, selected: false } : n)),
+      );
+      setPanelFormError(null);
+    },
     [draftName, markChanged, setNodes],
   );
+
+  const handleUndo = useCallback(() => {
+    if (!isEditable) {
+      return;
+    }
+    const result = undoHistoryCommand(draftGraphRef.current);
+    if (!result) {
+      return;
+    }
+    applyUndoOrRedoGraph(result.graph);
+  }, [applyUndoOrRedoGraph, isEditable, undoHistoryCommand]);
+
+  const handleRedo = useCallback(() => {
+    if (!isEditable) {
+      return;
+    }
+    const result = redoHistoryCommand(draftGraphRef.current);
+    if (!result) {
+      return;
+    }
+    applyUndoOrRedoGraph(result.graph);
+  }, [applyUndoOrRedoGraph, isEditable, redoHistoryCommand]);
 
   const handleAddStep = useCallback(
     (type: WorkflowNodeType, explicitPosition?: WorkflowNodePosition) => {
@@ -590,31 +651,42 @@ export function WorkflowCanvasView({
       if ((type === "manualTrigger" || type === "webhookTrigger") && triggerPresent) {
         return;
       }
+      const currentGraph = draftGraphRef.current;
       const selectedNodes = nodes.filter((n) => n.selected);
       const selectedNodeId = selectedNodes.length === 1 ? (selectedNodes[0]?.id ?? null) : null;
 
       const basePos =
         explicitPosition ??
-        computeNewNodePosition(draftGraph, {
+        computeNewNodePosition(currentGraph, {
           selectedNodeId,
           viewportCenter: bridgeRef.current?.getCenterFlowPosition() ?? { x: 160, y: 160 },
           nodeSizes: bridgeRef.current?.getMeasuredSizes(),
         });
 
-      const { graph: withNode, node } = addNodeToGraph(draftGraph, type, basePos);
-      const nextGraph =
+      const { graph: withNode, node } = addNodeToGraph(currentGraph, type, basePos);
+      const autoEdge =
         explicitPosition === undefined
-          ? tryAutoConnectNewNode(withNode, selectedNodeId, node.id)
-          : withNode;
+          ? findAutoConnectEdge(withNode, selectedNodeId, node.id)
+          : null;
 
-      commitGraphEdit(nextGraph, node.id);
+      const command: EditorCommand = autoEdge
+        ? new BatchCommand(
+            [
+              new AddNodesCommand([node], "Add step"),
+              new AddEdgeCommand(autoEdge, "Connect steps"),
+            ],
+            "Add step",
+          )
+        : new AddNodesCommand([node], "Add step");
+
+      execute(command, node.id);
       if (explicitPosition === undefined) {
         requestAnimationFrame(() => {
           bridgeRef.current?.panIntoViewIfOffscreen(node.position);
         });
       }
     },
-    [commitGraphEdit, draftGraph, isEditable, nodes, triggerPresent],
+    [execute, isEditable, nodes, triggerPresent],
   );
 
   const handleDuplicateNode = useCallback(
@@ -622,13 +694,13 @@ export function WorkflowCanvasView({
       if (!isEditable) {
         return;
       }
-      const duplicated = duplicateNodeInGraph(draftGraph, nodeId);
+      const duplicated = duplicateNodeInGraph(draftGraphRef.current, nodeId);
       if (!duplicated) {
         return;
       }
-      commitGraphEdit(duplicated.graph, duplicated.node.id);
+      execute(new AddNodesCommand([duplicated.node], "Duplicate step"), duplicated.node.id);
     },
-    [commitGraphEdit, draftGraph, isEditable],
+    [execute, isEditable],
   );
 
   const handleDeleteNode = useCallback(
@@ -636,10 +708,9 @@ export function WorkflowCanvasView({
       if (!isEditable) {
         return;
       }
-      const nextGraph = deleteSelectionFromGraph(draftGraph, [nodeId], []);
-      commitGraphEdit(nextGraph);
+      execute(removeNodesCommand(draftGraphRef.current, [nodeId], "Delete step"));
     },
-    [commitGraphEdit, draftGraph, isEditable],
+    [execute, isEditable],
   );
 
   const handleRenameNode = useCallback(
@@ -647,12 +718,12 @@ export function WorkflowCanvasView({
       if (!isEditable) {
         return;
       }
-      const nextGraph = renameNodeInGraph(draftGraph, nodeId, name);
-      if (nextGraph !== draftGraph) {
-        commitGraphEdit(nextGraph);
+      const command = renameStepCommand(draftGraphRef.current, nodeId, name);
+      if (command) {
+        execute(command);
       }
     },
-    [commitGraphEdit, draftGraph, isEditable],
+    [execute, isEditable],
   );
 
   const handleUpdateNodeParameters = useCallback(
@@ -660,10 +731,24 @@ export function WorkflowCanvasView({
       if (!isEditable) {
         return;
       }
-      const nextGraph = updateNodeParameters(draftGraph, nodeId, parameters);
-      commitGraphEdit(nextGraph);
+      const existing = draftGraphRef.current.nodes.find((n) => n.id === nodeId);
+      if (!existing) {
+        return;
+      }
+      if (JSON.stringify(existing.parameters) === JSON.stringify(parameters)) {
+        return;
+      }
+      execute(
+        new UpdateStepCommand(
+          nodeId,
+          { name: existing.name, parameters: existing.parameters },
+          { name: existing.name, parameters },
+          "Change settings",
+          `settings:${nodeId}`,
+        ),
+      );
     },
-    [commitGraphEdit, draftGraph, isEditable],
+    [execute, isEditable],
   );
 
   const clearNodeSelection = useCallback(() => {
@@ -701,22 +786,18 @@ export function WorkflowCanvasView({
         return;
       }
       const sourceOutput = connection.sourceHandle ?? "main";
-      const check = canConnect(draftGraph, {
+      const edge = {
         source: connection.source,
         sourceOutput,
         target: connection.target,
-      });
+      };
+      const check = canConnect(draftGraphRef.current, edge);
       if (!check.valid) {
         return;
       }
-      const nextGraph = addEdgeToGraph(draftGraph, {
-        source: connection.source,
-        sourceOutput,
-        target: connection.target,
-      });
-      commitGraphEdit(nextGraph);
+      execute(new AddEdgeCommand(edge, "Connect steps"));
     },
-    [commitGraphEdit, draftGraph, isEditable],
+    [execute, isEditable],
   );
 
   const isValidConnection = useCallback(
@@ -774,15 +855,15 @@ export function WorkflowCanvasView({
       for (const n of draggedNodes) {
         updates.set(n.id, n.position);
       }
-      const nextGraph = updateNodePositionsInGraph(draftGraph, updates);
-      if (nextGraph !== draftGraph) {
-        commitGraphEdit(nextGraph);
+      const moves = computePositionMoves(draftGraphRef.current, updates);
+      if (moves.length > 0) {
+        execute(new MoveNodesCommand(moves, "Move step"));
       }
     },
-    [commitGraphEdit, draftGraph, isEditable],
+    [execute, isEditable],
   );
 
-  // Keyboard shortcuts: "/" or Tab opens Add step; Delete/Backspace deletes selection.
+  // Keyboard shortcuts: Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y redo, "/" or Tab opens Add step, Delete/Backspace deletes selection.
   useEffect(() => {
     if (!isEditable) {
       return;
@@ -790,6 +871,20 @@ export function WorkflowCanvasView({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (isEditableFocusTarget(event.target)) {
         return;
+      }
+      const isMod = event.ctrlKey || event.metaKey;
+      if (isMod && !event.altKey) {
+        const key = event.key.toLowerCase();
+        if (key === "z" && !event.shiftKey) {
+          event.preventDefault();
+          handleUndo();
+          return;
+        }
+        if ((key === "z" && event.shiftKey) || (key === "y" && !event.shiftKey)) {
+          event.preventDefault();
+          handleRedo();
+          return;
+        }
       }
       if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey) {
         event.preventDefault();
@@ -813,15 +908,21 @@ export function WorkflowCanvasView({
             }),
           );
         if (selectedNodeIds.length > 0 || selectedEdgeKeys.length > 0) {
-          event.preventDefault();
-          const nextGraph = deleteSelectionFromGraph(draftGraph, selectedNodeIds, selectedEdgeKeys);
-          commitGraphEdit(nextGraph);
+          const command = deleteSelectionCommand(
+            draftGraphRef.current,
+            selectedNodeIds,
+            selectedEdgeKeys,
+          );
+          if (command) {
+            event.preventDefault();
+            execute(command);
+          }
         }
       }
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [commitGraphEdit, draftGraph, edges, isEditable, nodes]);
+  }, [edges, execute, handleRedo, handleUndo, isEditable, nodes]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -1005,6 +1106,12 @@ export function WorkflowCanvasView({
           void refreshRunsList();
         }}
         onExitRunView={exitRunView}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        undoLabel={undoLabel}
+        redoLabel={redoLabel}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
       />
 
       <div className={styles.canvasWorkspace}>
@@ -1153,6 +1260,7 @@ export function WorkflowCanvasView({
           />
         ) : singleSelectedNode ? (
           <StepSettingsPanel
+            key={`${singleSelectedNode.id}-${historyRevision}`}
             node={singleSelectedNode}
             allNodes={draftGraph.nodes}
             editable={isEditable}

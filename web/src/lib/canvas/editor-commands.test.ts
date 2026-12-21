@@ -4,11 +4,10 @@ import {
   PLACEMENT_COLLISION_Y,
   PLACEMENT_STEP_X,
   computeNewNodePosition,
+  computePositionMoves,
   defaultParametersFor,
-  deleteSelectionFromGraph,
   duplicateNodeInGraph,
-  edgeIdentityKey,
-  tryAutoConnectNewNode,
+  findAutoConnectEdge,
   uniqueNodeName,
 } from "@/lib/canvas/editor-commands";
 import type { WorkflowGraph, WorkflowNode } from "@/lib/workflow-types";
@@ -29,38 +28,6 @@ describe("editor-commands", () => {
     expect(defaultParametersFor("set")).toEqual({ values: {}, keepInput: true });
     expect(defaultParametersFor("if")).toEqual({ path: "", operator: "equals", value: "" });
     expect(defaultParametersFor("httpRequest")).toEqual({ method: "GET", url: "" });
-  });
-
-  it("deletes selected nodes along with all connected edges, and selected edges", () => {
-    const graph: WorkflowGraph = {
-      nodes: [
-        {
-          id: "t1",
-          type: "manualTrigger",
-          name: "Start",
-          parameters: {},
-          position: { x: 0, y: 0 },
-        },
-        { id: "s1", type: "set", name: "Set", parameters: {}, position: { x: 200, y: 0 } },
-        { id: "s2", type: "set", name: "Set 2", parameters: {}, position: { x: 400, y: 0 } },
-      ],
-      edges: [
-        { source: "t1", sourceOutput: "main", target: "s1" },
-        { source: "s1", sourceOutput: "main", target: "s2" },
-      ],
-    };
-
-    const afterNodeDelete = deleteSelectionFromGraph(graph, ["s1"], []);
-    expect(afterNodeDelete.nodes.map((n) => n.id)).toEqual(["t1", "s2"]);
-    expect(afterNodeDelete.edges).toEqual([]);
-
-    const afterEdgeDelete = deleteSelectionFromGraph(
-      graph,
-      [],
-      [edgeIdentityKey({ source: "t1", sourceOutput: "main", target: "s1" })],
-    );
-    expect(afterEdgeDelete.nodes).toHaveLength(3);
-    expect(afterEdgeDelete.edges).toEqual([{ source: "s1", sourceOutput: "main", target: "s2" }]);
   });
 
   it("duplicates a node with cloned parameters, new id, unique name, and +40px offset", () => {
@@ -144,7 +111,7 @@ describe("editor-commands", () => {
     ).toEqual({ x: 400, y: 200 + PLACEMENT_COLLISION_Y });
   });
 
-  it("auto-connects only from selected single-output node with free output, never from If", () => {
+  it("finds auto-connect edge only from selected single-output node with free output, never from If", () => {
     const base: WorkflowGraph = {
       nodes: [
         { id: "s1", type: "set", name: "Set", parameters: {}, position: { x: 0, y: 0 } },
@@ -154,20 +121,38 @@ describe("editor-commands", () => {
       edges: [],
     };
 
-    // Auto-connect from Set -> Set 2
-    const fromSet = tryAutoConnectNewNode(base, "s1", "s2");
-    expect(fromSet.edges).toEqual([{ source: "s1", sourceOutput: "main", target: "s2" }]);
+    expect(findAutoConnectEdge(base, "s1", "s2")).toEqual({
+      source: "s1",
+      sourceOutput: "main",
+      target: "s2",
+    });
 
-    // No auto-connect when output is already used
-    const alreadyUsed = tryAutoConnectNewNode(fromSet, "s1", "if1");
-    expect(alreadyUsed.edges).toHaveLength(1);
+    const withEdge: WorkflowGraph = {
+      ...base,
+      edges: [{ source: "s1", sourceOutput: "main", target: "s2" }],
+    };
+    expect(findAutoConnectEdge(withEdge, "s1", "if1")).toBeNull();
+    expect(findAutoConnectEdge(base, "if1", "s2")).toBeNull();
+    expect(findAutoConnectEdge(base, null, "s2")).toBeNull();
+  });
 
-    // Never auto-connect from If (true/false)
-    const fromIf = tryAutoConnectNewNode(base, "if1", "s2");
-    expect(fromIf.edges).toEqual([]);
-
-    // No auto-connect when no node is selected
-    const noSelection = tryAutoConnectNewNode(base, null, "s2");
-    expect(noSelection.edges).toEqual([]);
+  it("computes snapped position deltas and omits unchanged nodes", () => {
+    const graph: WorkflowGraph = {
+      nodes: [
+        { id: "n1", type: "set", name: "Set", parameters: {}, position: { x: 100, y: 100 } },
+        { id: "n2", type: "set", name: "Set 2", parameters: {}, position: { x: 400, y: 100 } },
+      ],
+      edges: [],
+    };
+    const moves = computePositionMoves(
+      graph,
+      new Map([
+        ["n1", { x: 103, y: 97 }], // snaps back to (100, 100) -> no move
+        ["n2", { x: 454, y: 218 }], // snaps to (460, 220)
+      ]),
+    );
+    expect(moves).toEqual([
+      { nodeId: "n2", before: { x: 400, y: 100 }, after: { x: 460, y: 220 } },
+    ]);
   });
 });

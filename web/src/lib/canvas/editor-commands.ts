@@ -203,41 +203,35 @@ export function computeNewNodePosition(
   return candidate;
 }
 
-export function tryAutoConnectNewNode(
+export function findAutoConnectEdge(
   graph: WorkflowGraph,
   selectedNodeId: string | null,
   newNodeId: string,
-): WorkflowGraph {
+): WorkflowEdge | null {
   if (!selectedNodeId) {
-    return graph;
+    return null;
   }
   const sourceNode = graph.nodes.find((node) => node.id === selectedNodeId);
   if (!sourceNode) {
-    return graph;
+    return null;
   }
   const meta = NODE_TYPE_META[sourceNode.type];
   if (meta.outputs.length !== 1 || meta.outputs[0] !== "main") {
-    return graph;
+    return null;
   }
   const alreadyConnected = graph.edges.some(
     (edge) => edge.source === selectedNodeId && edge.sourceOutput === "main",
   );
   if (alreadyConnected) {
-    return graph;
+    return null;
   }
-  const check = canConnect(graph, {
+  const edge: WorkflowEdge = {
     source: selectedNodeId,
     sourceOutput: "main",
     target: newNodeId,
-  });
-  if (!check.valid) {
-    return graph;
-  }
-  return addEdgeToGraph(graph, {
-    source: selectedNodeId,
-    sourceOutput: "main",
-    target: newNodeId,
-  });
+  };
+  const check = canConnect(graph, edge);
+  return check.valid ? edge : null;
 }
 
 export function edgeIdentityKey(
@@ -300,23 +294,6 @@ export function duplicateNodeInGraph(
   };
 }
 
-export function deleteSelectionFromGraph(
-  graph: WorkflowGraph,
-  nodeIds: readonly string[],
-  edgeKeys: readonly string[],
-): WorkflowGraph {
-  const removedNodes = new Set(nodeIds);
-  const removedEdges = new Set(edgeKeys);
-  const nodes = graph.nodes.filter((node) => !removedNodes.has(node.id));
-  const edges = graph.edges.filter(
-    (edge) =>
-      !removedNodes.has(edge.source) &&
-      !removedNodes.has(edge.target) &&
-      !removedEdges.has(edgeIdentityKey(edge)),
-  );
-  return { nodes, edges };
-}
-
 export function addEdgeToGraph(graph: WorkflowGraph, edge: WorkflowEdge): WorkflowGraph {
   return {
     nodes: graph.nodes,
@@ -324,22 +301,31 @@ export function addEdgeToGraph(graph: WorkflowGraph, edge: WorkflowEdge): Workfl
   };
 }
 
-export function updateNodePositionsInGraph(
+export interface NodePositionDelta {
+  nodeId: string;
+  before: WorkflowNodePosition;
+  after: WorkflowNodePosition;
+}
+
+export function computePositionMoves(
   graph: WorkflowGraph,
   positions: ReadonlyMap<string, WorkflowNodePosition>,
-): WorkflowGraph {
-  let changed = false;
-  const nodes = graph.nodes.map((node) => {
+): NodePositionDelta[] {
+  const moves: NodePositionDelta[] = [];
+  for (const node of graph.nodes) {
     const nextPos = positions.get(node.id);
     if (!nextPos) {
-      return node;
+      continue;
     }
     const snapped = snapPositionToGrid(nextPos);
     if (snapped.x === node.position.x && snapped.y === node.position.y) {
-      return node;
+      continue;
     }
-    changed = true;
-    return { ...node, position: snapped };
-  });
-  return changed ? { nodes, edges: graph.edges } : graph;
+    moves.push({
+      nodeId: node.id,
+      before: { x: node.position.x, y: node.position.y },
+      after: snapped,
+    });
+  }
+  return moves;
 }

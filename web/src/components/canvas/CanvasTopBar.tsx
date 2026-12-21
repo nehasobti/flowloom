@@ -50,6 +50,12 @@ export interface CanvasTopBarProps {
   onSelectRun?: (runId: string) => void;
   onOpenRunsDropdown?: () => void;
   onExitRunView?: () => void;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  undoLabel?: string | null;
+  redoLabel?: string | null;
+  onUndo?: () => void;
+  onRedo?: () => void;
 }
 
 export function CanvasTopBar({
@@ -78,6 +84,12 @@ export function CanvasTopBar({
   onSelectRun,
   onOpenRunsDropdown,
   onExitRunView,
+  canUndo = false,
+  canRedo = false,
+  undoLabel = null,
+  redoLabel = null,
+  onUndo,
+  onRedo,
 }: CanvasTopBarProps) {
   const runButtonRef = useRef<HTMLButtonElement>(null);
   const problemsRef = useRef<HTMLDivElement>(null);
@@ -158,6 +170,65 @@ export function CanvasTopBar({
       </div>
 
       <div className={styles.topBarRight}>
+        {canRun ? (
+          <div className={styles.historyButtonGroup}>
+            <button
+              type="button"
+              className={styles.historyButton}
+              aria-label="Undo"
+              title={
+                !inRunView && autosaveStatus !== "conflict" && canUndo && undoLabel
+                  ? `Undo ${undoLabel}`
+                  : "Undo"
+              }
+              disabled={inRunView || autosaveStatus === "conflict" || !canUndo}
+              onClick={onUndo}
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M5.5 3.5L2.5 6.5L5.5 9.5" />
+                <path d="M2.5 6.5H9.5C11.7 6.5 13.5 8.1 13.5 10.25C13.5 12.1 12.1 13.5 10.25 13.5H7.5" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className={styles.historyButton}
+              aria-label="Redo"
+              title={
+                !inRunView && autosaveStatus !== "conflict" && canRedo && redoLabel
+                  ? `Redo ${redoLabel}`
+                  : "Redo"
+              }
+              disabled={inRunView || autosaveStatus === "conflict" || !canRedo}
+              onClick={onRedo}
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M10.5 3.5L13.5 6.5L10.5 9.5" />
+                <path d="M13.5 6.5H6.5C4.3 6.5 2.5 8.1 2.5 10.25C2.5 12.1 3.9 13.5 5.75 13.5H8.5" />
+              </svg>
+            </button>
+          </div>
+        ) : null}
+
         {onSelectRun ? (
           <RunsDropdown
             runs={runs}
