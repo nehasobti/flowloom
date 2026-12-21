@@ -8,6 +8,7 @@ import type {
   StartRunResponse,
 } from "@/lib/run-types";
 import type {
+  ExpressionFunctionInfo,
   ExpressionSyntaxError,
   ExpressionValidationItem,
   GraphErrorResponse,
@@ -1388,6 +1389,60 @@ export async function validateExpressions(
   }
   if (response.status === 400) {
     return { kind: "invalid" };
+  }
+  if (response.status === 401) {
+    return { kind: "unauthorized" };
+  }
+  return { kind: "unavailable" };
+}
+
+function parseExpressionFunctions(body: unknown): ExpressionFunctionInfo[] | null {
+  if (!isRecord(body) || !Array.isArray(body.functions)) {
+    return null;
+  }
+  const functions: ExpressionFunctionInfo[] = [];
+  for (const item of body.functions) {
+    if (
+      !isRecord(item) ||
+      typeof item.name !== "string" ||
+      typeof item.signature !== "string" ||
+      typeof item.description !== "string" ||
+      typeof item.example !== "string"
+    ) {
+      return null;
+    }
+    functions.push({
+      name: item.name,
+      signature: item.signature,
+      description: item.description,
+      example: item.example,
+    });
+  }
+  return functions;
+}
+
+export async function listExpressionFunctions(
+  accessToken: string,
+  fetchImpl: FetchLike = globalThis.fetch,
+  baseUrl: string = getApiBaseUrl(),
+): Promise<BackendResult<ExpressionFunctionInfo[]>> {
+  let response: Response;
+  try {
+    response = await fetchImpl(`${baseUrl}/api/v1/expressions/functions`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/json",
+      },
+      cache: "no-store",
+    });
+  } catch {
+    return { kind: "unavailable" };
+  }
+
+  if (response.status === 200) {
+    const parsed = parseExpressionFunctions(await readJsonSafely(response));
+    return parsed ? { kind: "ok", data: parsed } : { kind: "unavailable" };
   }
   if (response.status === 401) {
     return { kind: "unauthorized" };

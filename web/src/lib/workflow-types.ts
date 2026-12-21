@@ -42,6 +42,13 @@ export interface ExpressionValidationItem {
   errors: ExpressionSyntaxError[];
 }
 
+export interface ExpressionFunctionInfo {
+  name: string;
+  signature: string;
+  description: string;
+  example: string;
+}
+
 export interface WorkflowSummaryResponse {
   id: string;
   name: string;

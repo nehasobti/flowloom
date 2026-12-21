@@ -30,13 +30,15 @@ import {
   type IfOperator,
   type ValueKind,
 } from "@/lib/canvas/step-settings";
+import type { SuggestionSources } from "@/lib/canvas/expression-suggest";
 import {
   useExpressionCheck,
   useExpressionChecks,
   type ValidateExpressionsFn,
 } from "@/lib/canvas/use-expression-check";
-import type { WorkflowNode } from "@/lib/workflow-types";
+import type { ExpressionFunctionInfo, WorkflowNode } from "@/lib/workflow-types";
 import { ExpressionErrorHint } from "./ExpressionErrorHint";
+import { ExpressionInput } from "./ExpressionSuggestions";
 import styles from "./WorkflowCanvas.module.css";
 
 interface SetValueRow {
@@ -72,6 +74,9 @@ export interface StepSettingsPanelProps {
     nodeId: string,
   ) => Promise<CreateWebhookActionResult>;
   validateExpressions?: ValidateExpressionsFn;
+  expressionFunctions?: readonly ExpressionFunctionInfo[];
+  sampleInput?: Record<string, unknown> | null;
+  sampleOutputsByName?: ReadonlyMap<string, Record<string, unknown>> | null;
 }
 
 function ExpressionBadge() {
@@ -128,12 +133,14 @@ function SetSettingsFields({
   onUpdateParameters,
   onLocalErrorChange,
   validateExpressions,
+  suggestionSources,
 }: {
   node: WorkflowNode;
   editable: boolean;
   onUpdateParameters: (nodeId: string, parameters: Record<string, unknown>) => void;
   onLocalErrorChange: (firstError: string | null) => void;
   validateExpressions?: ValidateExpressionsFn;
+  suggestionSources: SuggestionSources;
 }) {
   const keepInputId = useId();
   const baseHintId = useId();
@@ -338,8 +345,7 @@ function SetSettingsFields({
                     </select>
                   ) : (
                     <div className={styles.settingsValueInputWrap}>
-                      <input
-                        type="text"
+                      <ExpressionInput
                         className={styles.settingsInput}
                         placeholder={row.kind === "number" ? "0" : "Value"}
                         aria-label={`Value ${idx + 1} value`}
@@ -347,9 +353,10 @@ function SetSettingsFields({
                         aria-describedby={showExprHint ? exprHintId : undefined}
                         value={row.rawValue}
                         disabled={!editable}
-                        onChange={(event) => {
+                        sources={suggestionSources}
+                        onChange={(nextRaw) => {
                           const updated = rows.map((r) =>
-                            r.rowId === row.rowId ? { ...r, rawValue: event.target.value } : r,
+                            r.rowId === row.rowId ? { ...r, rawValue: nextRaw } : r,
                           );
                           commit(updated, keepInput);
                         }}
@@ -402,12 +409,14 @@ function IfSettingsFields({
   onUpdateParameters,
   onLocalErrorChange,
   validateExpressions,
+  suggestionSources,
 }: {
   node: WorkflowNode;
   editable: boolean;
   onUpdateParameters: (nodeId: string, parameters: Record<string, unknown>) => void;
   onLocalErrorChange: (firstError: string | null) => void;
   validateExpressions?: ValidateExpressionsFn;
+  suggestionSources: SuggestionSources;
 }) {
   const pathId = useId();
   const operatorId = useId();
@@ -576,17 +585,16 @@ function IfSettingsFields({
               <option value="false">false</option>
             </select>
           ) : (
-            <input
+            <ExpressionInput
               id={valueId}
-              type="text"
               className={styles.settingsInput}
               placeholder={valueKind === "number" ? "0" : "Value"}
               aria-invalid={Boolean(valueError || exprError) || undefined}
               aria-describedby={showExprHint ? valueExprHintId : undefined}
               value={rawValue}
               disabled={!editable}
-              onChange={(event) => {
-                const nextRaw = event.target.value;
+              sources={suggestionSources}
+              onChange={(nextRaw) => {
                 setRawValue(nextRaw);
                 commit(path, operator, valueKind, nextRaw);
               }}
@@ -636,12 +644,14 @@ function HttpSettingsFields({
   onUpdateParameters,
   onLocalErrorChange,
   validateExpressions,
+  suggestionSources,
 }: {
   node: WorkflowNode;
   editable: boolean;
   onUpdateParameters: (nodeId: string, parameters: Record<string, unknown>) => void;
   onLocalErrorChange: (firstError: string | null) => void;
   validateExpressions?: ValidateExpressionsFn;
+  suggestionSources: SuggestionSources;
 }) {
   const methodId = useId();
   const urlId = useId();
@@ -870,17 +880,16 @@ function HttpSettingsFields({
           </label>
           {containsExpression(url) ? <ExpressionBadge /> : null}
         </div>
-        <input
+        <ExpressionInput
           id={urlId}
-          type="text"
           className={styles.settingsInput}
           placeholder="https://api.example.com/items"
           aria-invalid={Boolean(paramErrors.url || urlExprError) || undefined}
           aria-describedby={showUrlExprHint ? urlExprHintId : undefined}
           value={url}
           disabled={!editable}
-          onChange={(event) => {
-            const nextUrl = event.target.value;
+          sources={suggestionSources}
+          onChange={(nextUrl) => {
             setUrl(nextUrl);
             commit({
               method,
@@ -961,8 +970,7 @@ function HttpSettingsFields({
                     });
                   }}
                 />
-                <input
-                  type="text"
+                <ExpressionInput
                   className={styles.settingsInput}
                   placeholder="Value"
                   aria-label={`Header ${idx + 1} value`}
@@ -970,9 +978,10 @@ function HttpSettingsFields({
                   aria-describedby={hExprErr ? hHintId : undefined}
                   value={row.value}
                   disabled={!editable}
-                  onChange={(event) => {
+                  sources={suggestionSources}
+                  onChange={(nextVal) => {
                     const updated = headers.map((r) =>
-                      r.rowId === row.rowId ? { ...r, value: event.target.value } : r,
+                      r.rowId === row.rowId ? { ...r, value: nextVal } : r,
                     );
                     setHeaders(updated);
                     commit({
@@ -1081,8 +1090,7 @@ function HttpSettingsFields({
                     });
                   }}
                 />
-                <input
-                  type="text"
+                <ExpressionInput
                   className={styles.settingsInput}
                   placeholder="Value"
                   aria-label={`Query ${idx + 1} value`}
@@ -1090,9 +1098,10 @@ function HttpSettingsFields({
                   aria-describedby={qExprErr ? qHintId : undefined}
                   value={row.value}
                   disabled={!editable}
-                  onChange={(event) => {
+                  sources={suggestionSources}
+                  onChange={(nextVal) => {
                     const updated = queryRows.map((r) =>
-                      r.rowId === row.rowId ? { ...r, value: event.target.value } : r,
+                      r.rowId === row.rowId ? { ...r, value: nextVal } : r,
                     );
                     setQueryRows(updated);
                     commit({
@@ -1151,9 +1160,10 @@ function HttpSettingsFields({
             </label>
             {containsExpression(bodyText) ? <ExpressionBadge /> : null}
           </div>
-          <textarea
+          <ExpressionInput
             id={bodyId}
             className={styles.settingsTextarea}
+            multiline={true}
             rows={4}
             spellCheck={false}
             placeholder='{"key": "value"}'
@@ -1161,8 +1171,8 @@ function HttpSettingsFields({
             aria-describedby={showBodyExprHint ? bodyExprHintId : undefined}
             value={bodyText}
             disabled={!editable}
-            onChange={(event) => {
-              const nextBody = event.target.value;
+            sources={suggestionSources}
+            onChange={(nextBody) => {
               setBodyText(nextBody);
               commit({
                 method,
@@ -1508,11 +1518,28 @@ function StepSettingsForm({
   loadWebhooks,
   createWebhook,
   validateExpressions,
+  expressionFunctions = [],
+  sampleInput = null,
+  sampleOutputsByName = null,
 }: StepSettingsPanelProps) {
   const nameId = useId();
   const [nameInput, setNameInput] = useState<string>(node.name);
   const [nameError, setNameError] = useState<string | null>(null);
   const [childError, setChildError] = useState<string | null>(null);
+
+  const otherStepNames = useMemo(
+    () => allNodes.filter((n) => n.id !== node.id).map((n) => n.name),
+    [allNodes, node.id],
+  );
+  const suggestionSources = useMemo<SuggestionSources>(
+    () => ({
+      functions: expressionFunctions,
+      stepNames: otherStepNames,
+      sampleInput,
+      sampleOutputsByName,
+    }),
+    [expressionFunctions, otherStepNames, sampleInput, sampleOutputsByName],
+  );
 
   const combinedFormError = nameError ?? childError;
   const onFormErrorChangeRef = useRef(onFormErrorChange);
@@ -1617,6 +1644,7 @@ function StepSettingsForm({
           onUpdateParameters={onUpdateParameters}
           onLocalErrorChange={setChildError}
           validateExpressions={validateExpressions}
+          suggestionSources={suggestionSources}
         />
       ) : null}
 
@@ -1627,6 +1655,7 @@ function StepSettingsForm({
           onUpdateParameters={onUpdateParameters}
           onLocalErrorChange={setChildError}
           validateExpressions={validateExpressions}
+          suggestionSources={suggestionSources}
         />
       ) : null}
 
@@ -1637,14 +1666,18 @@ function StepSettingsForm({
           onUpdateParameters={onUpdateParameters}
           onLocalErrorChange={setChildError}
           validateExpressions={validateExpressions}
+          suggestionSources={suggestionSources}
         />
       ) : null}
 
       {node.type === "set" || node.type === "if" || node.type === "httpRequest" ? (
-        <p className={styles.settingsHint}>
-          Insert data with {"{{ }}"}, e.g. {"{{ $json.body.email }}"} or{" "}
-          {'{{ $node["Step name"].json.field }}'}.
-        </p>
+        <>
+          <p className={styles.settingsHint}>
+            Insert data with {"{{ }}"}, e.g. {"{{ $json.body.email }}"} or{" "}
+            {'{{ $node["Step name"].json.field }}'}.
+          </p>
+          <p className={styles.settingsHint}>Tip: type {"{{"} to see suggestions.</p>
+        </>
       ) : null}
     </>
   );

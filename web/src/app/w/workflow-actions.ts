@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import {
   createWebhook,
   createWorkflow,
+  listExpressionFunctions,
   listWebhooks,
   listWorkspaces,
   saveWorkflowDraft,
@@ -17,6 +18,7 @@ import {
   EXAMPLE_LEAD_ROUTING_GRAPH,
   isUuid,
   type CreateWorkflowActionState,
+  type ExpressionFunctionInfo,
   type ExpressionValidationItem,
   type SaveWorkflowDraftInput,
   type WorkflowResponse,
@@ -285,6 +287,25 @@ export async function validateExpressionsAction(
   }
   if (result.kind === "invalid") {
     return { ok: false, kind: "invalid" };
+  }
+  return { ok: false, kind: "unavailable" };
+}
+
+export type ListExpressionFunctionsActionResult =
+  | { ok: true; functions: ExpressionFunctionInfo[] }
+  | { ok: false; kind: "unauthorized" | "unavailable" };
+
+export async function listExpressionFunctionsAction(): Promise<ListExpressionFunctionsActionResult> {
+  const accessToken = (await cookies()).get(ACCESS_TOKEN_COOKIE)?.value;
+  if (!accessToken) {
+    return { ok: false, kind: "unauthorized" };
+  }
+  const result = await listExpressionFunctions(accessToken);
+  if (result.kind === "ok") {
+    return { ok: true, functions: result.data };
+  }
+  if (result.kind === "unauthorized") {
+    return { ok: false, kind: "unauthorized" };
   }
   return { ok: false, kind: "unavailable" };
 }

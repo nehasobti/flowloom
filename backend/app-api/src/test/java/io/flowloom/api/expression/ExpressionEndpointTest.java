@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.flowloom.api.auth.LoginResponse;
 import io.flowloom.api.workflow.WorkflowResponse;
 import io.flowloom.api.workspace.WorkspaceResponse;
+import io.flowloom.expression.functions.StandardFunctions;
 import io.flowloom.persistence.PostgresTestImages;
 import java.util.Collections;
 import java.util.List;
@@ -58,6 +59,49 @@ class ExpressionEndpointTest {
         .exchange()
         .expectStatus()
         .isUnauthorized();
+
+    client.get().uri("/api/v1/expressions/functions").exchange().expectStatus().isUnauthorized();
+  }
+
+  @Test
+  void listsAllStandardFunctionsSortedWithCacheControl() {
+    String token = signUpAndLogin("fn-user@example.com", "Fn User").accessToken();
+
+    ExpressionFunctionsResponse response =
+        client
+            .get()
+            .uri("/api/v1/expressions/functions")
+            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+            .exchange()
+            .expectStatus()
+            .isOk()
+            .expectHeader()
+            .value(
+                HttpHeaders.CACHE_CONTROL,
+                cc -> {
+                  assertNotNull(cc);
+                  assertTrue(cc.contains("private"), cc);
+                  assertTrue(cc.contains("max-age=3600"), cc);
+                })
+            .expectBody(ExpressionFunctionsResponse.class)
+            .returnResult()
+            .getResponseBody();
+
+    assertNotNull(response);
+    assertEquals(StandardFunctions.registry().asMap().size(), response.functions().size());
+
+    List<String> names =
+        response.functions().stream().map(ExpressionFunctionResponse::name).toList();
+    assertEquals(names.stream().sorted().toList(), names);
+
+    ExpressionFunctionResponse upper =
+        response.functions().stream()
+            .filter(f -> "upper".equals(f.name()))
+            .findFirst()
+            .orElseThrow();
+    assertEquals("upper(text: string) -> string", upper.signature());
+    assertFalse(upper.description().isBlank());
+    assertFalse(upper.example().isBlank());
   }
 
   @Test

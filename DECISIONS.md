@@ -59,6 +59,8 @@ Runtime expression resolution in worker node parameters, available roots, and ed
 
 Live expression syntax checks (`POST /api/v1/expressions/validate`), save/run-time `EXPRESSION_INVALID` validation, and editor underlines are documented in [ADR 0026](docs/adr/0026-expression-syntax-checks.md).
 
+Expression autocomplete suggestions (`GET /api/v1/expressions/functions`, plain combobox listbox, and run-sample field discovery) are documented in [ADR 0027](docs/adr/0027-expression-suggestions.md).
+
 ## Delivery order
 
 2026-12-18: the build order changed to product screens first. Every task from now on must change something visible in the app; the editor's first slice (workflows page, canvas, run button and results, step editing, settings forms) comes next, and the rest of the expression work (type checker, validation endpoint, expressions in node fields) follows it. Reason: after 20 tasks the app showed only sign-up, workspaces and invites, although workflows could already run through the API.

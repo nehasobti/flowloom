@@ -62,7 +62,7 @@ public final class FunctionDocsGenerator {
     };
   }
 
-  private static String formatSignatureLine(FunctionSignature sig) {
+  public static String formatSignatureLine(FunctionSignature sig) {
     String params =
         sig.params().stream()
             .map(FunctionDocsGenerator::formatParam)
