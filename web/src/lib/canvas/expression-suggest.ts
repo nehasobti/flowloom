@@ -2,7 +2,7 @@ import type { ExpressionFunctionInfo } from "@/lib/workflow-types";
 
 export const MAX_EXPRESSION_SUGGESTIONS = 20;
 
-export type SuggestionKind = "root" | "nodeName" | "field";
+export type SuggestionKind = "root" | "nodeName" | "nodeJson" | "field";
 
 export interface SuggestionContext {
   kind: SuggestionKind;
@@ -258,6 +258,24 @@ export function getSuggestionContext(text: string, rawCursor: number): Suggestio
     };
   }
 
+  // 2d. Right after $node["Step"] (or $node["Step"]. / $node["Step"].js) -> offer .json
+  const nodeJsonMatch = /\$node\s*\[\s*(["'])((?:\\.|(?!\1).)+)\1\s*\](?:\.([A-Za-z0-9_]*))?$/.exec(
+    exprBefore,
+  );
+  if (nodeJsonMatch) {
+    const afterDot = nodeJsonMatch[3];
+    const hasDot = afterDot !== undefined;
+    const prefix = hasDot ? `.${afterDot}` : "";
+    return {
+      kind: "nodeJson",
+      prefix,
+      replaceFrom: cursor - prefix.length,
+      replaceTo: cursor,
+      isClosed,
+      nodeName: unescapeQuotedString(nodeJsonMatch[2]!),
+    };
+  }
+
   // 3. Roots and standard functions at word boundary
   const rootMatch = /(?:^|[\s(,[\]{:?!+\-*/%=<>&|])(\$[A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_]*|)$/.exec(
     exprBefore,
@@ -322,6 +340,16 @@ export function buildSuggestions(
       };
     });
     return filterAndRank(nodeSuggestions, context.prefix);
+  }
+
+  if (context.kind === "nodeJson") {
+    const jsonSuggestion: ExpressionSuggestion = {
+      label: ".json",
+      detail: "Output data of this step",
+      insertText: ".json",
+      cursorOffset: 5,
+    };
+    return filterAndRank([jsonSuggestion], context.prefix);
   }
 
   // kind === "field"

@@ -1729,3 +1729,36 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.previewOk,
+.previewError,
+.previewMuted {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.previewOk {
+  color: var(--color-text-muted);
+}
+
+.previewError {
+  color: var(--color-danger);
+}
+
+.previewMuted {
+  color: var(--color-text-muted);
+  font-style: italic;
+}
+
+.previewValue {
+  font-family: var(--font-mono);
+  color: var(--color-text);
+}
+
+.previewError .previewValue {
+  color: var(--color-danger);
+}

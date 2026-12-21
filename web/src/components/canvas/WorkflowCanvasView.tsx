@@ -1159,6 +1159,10 @@ export function WorkflowCanvasView({
             workspaceSlug={workspaceSlug}
             workflowId={workflow.id}
             expressionFunctions={expressionFunctions}
+            sampleRunId={effectiveSampleRun?.id ?? null}
+            hasSampleRunForNode={Boolean(
+              effectiveSampleRun?.nodes.some((step) => step.nodeId === singleSelectedNode.id),
+            )}
             sampleInput={
               effectiveSampleRun?.nodes.find((step) => step.nodeId === singleSelectedNode.id)
                 ?.input ?? null

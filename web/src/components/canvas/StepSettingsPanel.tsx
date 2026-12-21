@@ -36,8 +36,13 @@ import {
   useExpressionChecks,
   type ValidateExpressionsFn,
 } from "@/lib/canvas/use-expression-check";
+import {
+  useExpressionPreview,
+  type PreviewExpressionsFn,
+} from "@/lib/canvas/use-expression-preview";
 import type { ExpressionFunctionInfo, WorkflowNode } from "@/lib/workflow-types";
 import { ExpressionErrorHint } from "./ExpressionErrorHint";
+import { ExpressionPreview } from "./ExpressionPreview";
 import { ExpressionInput } from "./ExpressionSuggestions";
 import styles from "./WorkflowCanvas.module.css";
 
@@ -74,7 +79,10 @@ export interface StepSettingsPanelProps {
     nodeId: string,
   ) => Promise<CreateWebhookActionResult>;
   validateExpressions?: ValidateExpressionsFn;
+  previewExpressions?: PreviewExpressionsFn;
   expressionFunctions?: readonly ExpressionFunctionInfo[];
+  sampleRunId?: string | null;
+  hasSampleRunForNode?: boolean;
   sampleInput?: Record<string, unknown> | null;
   sampleOutputsByName?: ReadonlyMap<string, Record<string, unknown>> | null;
 }
@@ -130,16 +138,26 @@ function initialHttpBody(parameters: Record<string, unknown>): string {
 function SetSettingsFields({
   node,
   editable,
+  workspaceSlug,
+  workflowId,
+  sampleRunId,
+  hasSampleRunForNode,
   onUpdateParameters,
   onLocalErrorChange,
   validateExpressions,
+  previewExpressions,
   suggestionSources,
 }: {
   node: WorkflowNode;
   editable: boolean;
+  workspaceSlug?: string;
+  workflowId?: string;
+  sampleRunId?: string | null;
+  hasSampleRunForNode?: boolean;
   onUpdateParameters: (nodeId: string, parameters: Record<string, unknown>) => void;
   onLocalErrorChange: (firstError: string | null) => void;
   validateExpressions?: ValidateExpressionsFn;
+  previewExpressions?: PreviewExpressionsFn;
   suggestionSources: SuggestionSources;
 }) {
   const keepInputId = useId();
@@ -206,6 +224,30 @@ function SetSettingsFields({
   );
   const expressionErrors = useExpressionChecks(expressionEntries, {
     validate: validateExpressions,
+  });
+
+  const previewEntries = useMemo(
+    () =>
+      rows
+        .filter((row) => row.kind !== "boolean")
+        .map((row) => {
+          const id = String(row.rowId);
+          const err = rowErrors.get(row.rowId);
+          return {
+            id,
+            text: row.rawValue,
+            blocked: Boolean(err?.value || expressionErrors.has(id)),
+          };
+        }),
+    [expressionErrors, rowErrors, rows],
+  );
+  const previews = useExpressionPreview(previewEntries, {
+    workspaceSlug,
+    workflowId,
+    runId: sampleRunId,
+    nodeId: node.id,
+    hasSampleRunForNode,
+    preview: previewExpressions,
   });
 
   const firstLocalError = useMemo(() => {
@@ -378,6 +420,12 @@ function SetSettingsFields({
                   {showExprHint && exprErr ? (
                     <ExpressionErrorHint id={exprHintId} text={row.rawValue} error={exprErr} />
                   ) : null}
+                  {!showExprHint && !err?.value ? (
+                    <ExpressionPreview
+                      state={previews.get(String(row.rowId))}
+                      fieldPath={row.key.trim() ? `values.${row.key.trim()}` : undefined}
+                    />
+                  ) : null}
                 </div>
               );
             })}
@@ -403,19 +451,36 @@ function SetSettingsFields({
   );
 }
 
+function initialIfValueKind(operator: IfOperator, value: unknown): ValueKind {
+  if (operator === "greaterThan" || operator === "lessThan") {
+    return "number";
+  }
+  return inferValueKind(value);
+}
+
 function IfSettingsFields({
   node,
   editable,
+  workspaceSlug,
+  workflowId,
+  sampleRunId,
+  hasSampleRunForNode,
   onUpdateParameters,
   onLocalErrorChange,
   validateExpressions,
+  previewExpressions,
   suggestionSources,
 }: {
   node: WorkflowNode;
   editable: boolean;
+  workspaceSlug?: string;
+  workflowId?: string;
+  sampleRunId?: string | null;
+  hasSampleRunForNode?: boolean;
   onUpdateParameters: (nodeId: string, parameters: Record<string, unknown>) => void;
   onLocalErrorChange: (firstError: string | null) => void;
   validateExpressions?: ValidateExpressionsFn;
+  previewExpressions?: PreviewExpressionsFn;
   suggestionSources: SuggestionSources;
 }) {
   const pathId = useId();
@@ -432,10 +497,10 @@ function IfSettingsFields({
     return IF_OPERATORS.some((op) => op.value === raw) ? (raw as IfOperator) : "equals";
   });
   const [valueKind, setValueKind] = useState<ValueKind>(() =>
-    inferValueKind(node.parameters.value),
+    initialIfValueKind(operator, node.parameters.value),
   );
   const [rawValue, setRawValue] = useState<string>(() =>
-    formatValueForInput(node.parameters.value, inferValueKind(node.parameters.value)),
+    formatValueForInput(node.parameters.value, initialIfValueKind(operator, node.parameters.value)),
   );
   const lastValidValueRef = useRef<unknown>(node.parameters.value);
 
@@ -480,6 +545,22 @@ function IfSettingsFields({
   });
   const showExprHint = Boolean(exprError && !valueError);
   const combinedLocalError = localError ?? exprError?.message ?? null;
+
+  const ifPreviewEntries = useMemo(
+    () =>
+      needsValue && valueKind !== "boolean"
+        ? [{ id: "value", text: rawValue, blocked: Boolean(valueError || exprError) }]
+        : [],
+    [exprError, needsValue, rawValue, valueError, valueKind],
+  );
+  const ifPreviews = useExpressionPreview(ifPreviewEntries, {
+    workspaceSlug,
+    workflowId,
+    runId: sampleRunId,
+    nodeId: node.id,
+    hasSampleRunForNode,
+    preview: previewExpressions,
+  });
 
   useEffect(() => {
     onLocalErrorChange(combinedLocalError);
@@ -608,6 +689,9 @@ function IfSettingsFields({
           {showExprHint && exprError ? (
             <ExpressionErrorHint id={valueExprHintId} text={rawValue} error={exprError} />
           ) : null}
+          {!showExprHint && !valueError ? (
+            <ExpressionPreview state={ifPreviews.get("value")} fieldPath="value" />
+          ) : null}
         </div>
       ) : null}
 
@@ -641,16 +725,26 @@ function validateKeyValueRows(
 function HttpSettingsFields({
   node,
   editable,
+  workspaceSlug,
+  workflowId,
+  sampleRunId,
+  hasSampleRunForNode,
   onUpdateParameters,
   onLocalErrorChange,
   validateExpressions,
+  previewExpressions,
   suggestionSources,
 }: {
   node: WorkflowNode;
   editable: boolean;
+  workspaceSlug?: string;
+  workflowId?: string;
+  sampleRunId?: string | null;
+  hasSampleRunForNode?: boolean;
   onUpdateParameters: (nodeId: string, parameters: Record<string, unknown>) => void;
   onLocalErrorChange: (firstError: string | null) => void;
   validateExpressions?: ValidateExpressionsFn;
+  previewExpressions?: PreviewExpressionsFn;
   suggestionSources: SuggestionSources;
 }) {
   const methodId = useId();
@@ -840,6 +934,27 @@ function HttpSettingsFields({
   const showBodyExprHint = Boolean(bodyExprError && !bodyError);
   const bodyExprHintId = `${baseHintId}-body`;
 
+  const httpPreviewEntries = useMemo(
+    () =>
+      httpExpressionEntries.map((entry) => ({
+        id: entry.id,
+        text: entry.text,
+        blocked:
+          httpExpressionErrors.has(entry.id) ||
+          (entry.id === "url" && Boolean(paramErrors.url)) ||
+          (entry.id === "body" && Boolean(bodyError)),
+      })),
+    [bodyError, httpExpressionEntries, httpExpressionErrors, paramErrors.url],
+  );
+  const httpPreviews = useExpressionPreview(httpPreviewEntries, {
+    workspaceSlug,
+    workflowId,
+    runId: sampleRunId,
+    nodeId: node.id,
+    hasSampleRunForNode,
+    preview: previewExpressions,
+  });
+
   return (
     <div className={styles.settingsFields}>
       <div className={styles.settingsFieldGroup}>
@@ -909,6 +1024,9 @@ function HttpSettingsFields({
         ) : null}
         {showUrlExprHint && urlExprError ? (
           <ExpressionErrorHint id={urlExprHintId} text={url} error={urlExprError} />
+        ) : null}
+        {!showUrlExprHint && !paramErrors.url ? (
+          <ExpressionPreview state={httpPreviews.get("url")} fieldPath="url" />
         ) : null}
       </div>
 
@@ -1021,7 +1139,12 @@ function HttpSettingsFields({
               </div>
               {hExprErr ? (
                 <ExpressionErrorHint id={hHintId} text={row.value} error={hExprErr} />
-              ) : null}
+              ) : (
+                <ExpressionPreview
+                  state={httpPreviews.get(`h:${row.rowId}`)}
+                  fieldPath={row.key.trim() ? `headers.${row.key.trim()}` : undefined}
+                />
+              )}
             </div>
           );
         })}
@@ -1141,7 +1264,12 @@ function HttpSettingsFields({
               </div>
               {qExprErr ? (
                 <ExpressionErrorHint id={qHintId} text={row.value} error={qExprErr} />
-              ) : null}
+              ) : (
+                <ExpressionPreview
+                  state={httpPreviews.get(`q:${row.rowId}`)}
+                  fieldPath={row.key.trim() ? `query.${row.key.trim()}` : undefined}
+                />
+              )}
             </div>
           );
         })}
@@ -1192,6 +1320,9 @@ function HttpSettingsFields({
           ) : null}
           {showBodyExprHint && bodyExprError ? (
             <ExpressionErrorHint id={bodyExprHintId} text={bodyText} error={bodyExprError} />
+          ) : null}
+          {!showBodyExprHint && !bodyError ? (
+            <ExpressionPreview state={httpPreviews.get("body")} fieldPath="body" />
           ) : null}
         </div>
       ) : null}
@@ -1518,7 +1649,10 @@ function StepSettingsForm({
   loadWebhooks,
   createWebhook,
   validateExpressions,
+  previewExpressions,
   expressionFunctions = [],
+  sampleRunId = null,
+  hasSampleRunForNode,
   sampleInput = null,
   sampleOutputsByName = null,
 }: StepSettingsPanelProps) {
@@ -1641,9 +1775,14 @@ function StepSettingsForm({
         <SetSettingsFields
           node={node}
           editable={editable}
+          workspaceSlug={workspaceSlug}
+          workflowId={workflowId}
+          sampleRunId={sampleRunId}
+          hasSampleRunForNode={hasSampleRunForNode}
           onUpdateParameters={onUpdateParameters}
           onLocalErrorChange={setChildError}
           validateExpressions={validateExpressions}
+          previewExpressions={previewExpressions}
           suggestionSources={suggestionSources}
         />
       ) : null}
@@ -1652,9 +1791,14 @@ function StepSettingsForm({
         <IfSettingsFields
           node={node}
           editable={editable}
+          workspaceSlug={workspaceSlug}
+          workflowId={workflowId}
+          sampleRunId={sampleRunId}
+          hasSampleRunForNode={hasSampleRunForNode}
           onUpdateParameters={onUpdateParameters}
           onLocalErrorChange={setChildError}
           validateExpressions={validateExpressions}
+          previewExpressions={previewExpressions}
           suggestionSources={suggestionSources}
         />
       ) : null}
@@ -1663,9 +1807,14 @@ function StepSettingsForm({
         <HttpSettingsFields
           node={node}
           editable={editable}
+          workspaceSlug={workspaceSlug}
+          workflowId={workflowId}
+          sampleRunId={sampleRunId}
+          hasSampleRunForNode={hasSampleRunForNode}
           onUpdateParameters={onUpdateParameters}
           onLocalErrorChange={setChildError}
           validateExpressions={validateExpressions}
+          previewExpressions={previewExpressions}
           suggestionSources={suggestionSources}
         />
       ) : null}

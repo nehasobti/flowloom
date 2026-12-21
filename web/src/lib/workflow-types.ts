@@ -49,6 +49,8 @@ export interface ExpressionFunctionInfo {
   example: string;
 }
 
+export type ExpressionPreviewItem = { ok: true; value: unknown } | { ok: false; message: string };
+
 export interface WorkflowSummaryResponse {
   id: string;
   name: string;

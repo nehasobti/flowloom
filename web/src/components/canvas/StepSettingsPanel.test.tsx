@@ -575,4 +575,27 @@ describe("StepSettingsPanel", () => {
     expect(describedBy).toBeTruthy();
     expect(document.getElementById(describedBy!)?.querySelector("mark")?.textContent).toBe(".");
   });
+
+  it("reopens an If node with greaterThan and an empty value as Number (not Text)", () => {
+    const ifNode = makeNode({
+      id: "if1",
+      type: "if",
+      name: "If",
+      parameters: { path: "amount", operator: "greaterThan", value: "" },
+    });
+
+    render(
+      <StepSettingsPanel
+        node={ifNode}
+        allNodes={[ifNode]}
+        editable={true}
+        onClose={vi.fn()}
+        onRename={vi.fn()}
+        onUpdateParameters={vi.fn()}
+      />,
+    );
+
+    const valueTypeSelect = screen.getByLabelText("Value type") as HTMLSelectElement;
+    expect(valueTypeSelect.value).toBe("number");
+  });
 });
