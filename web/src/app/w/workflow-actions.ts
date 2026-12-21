@@ -3,6 +3,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import {
+  checkWorkflowExpressions,
   createWebhook,
   createWorkflow,
   listExpressionFunctions,
@@ -23,6 +24,7 @@ import {
   type ExpressionPreviewItem,
   type ExpressionValidationItem,
   type SaveWorkflowDraftInput,
+  type WorkflowGraph,
   type WorkflowResponse,
   type WorkflowTemplateChoice,
 } from "@/lib/workflow-types";
@@ -367,6 +369,58 @@ export async function previewExpressionsAction(
   }
   if (result.kind === "notFound") {
     return { ok: false, kind: "not_found" };
+  }
+  if (result.kind === "invalid") {
+    return { ok: false, kind: "invalid" };
+  }
+  return { ok: false, kind: "unavailable" };
+}
+
+export async function checkExpressionsAction(
+  workspaceSlug: string,
+  workflowId: string,
+  graph: WorkflowGraph,
+  nodeId: string,
+  texts: string[],
+): Promise<ValidateExpressionsActionResult> {
+  if (!isUuid(workflowId) || nodeId.trim().length === 0) {
+    return { ok: false, kind: "invalid" };
+  }
+  if (!Array.isArray(texts) || texts.length === 0) {
+    return { ok: true, results: [] };
+  }
+
+  const accessToken = (await cookies()).get(ACCESS_TOKEN_COOKIE)?.value;
+  if (!accessToken) {
+    return { ok: false, kind: "unauthorized" };
+  }
+
+  const workspacesResult = await listWorkspaces(accessToken);
+  if (workspacesResult.kind === "unauthorized") {
+    return { ok: false, kind: "unauthorized" };
+  }
+  if (workspacesResult.kind !== "ok") {
+    return { ok: false, kind: "unavailable" };
+  }
+
+  const workspace = workspacesResult.data.find((w) => w.slug === workspaceSlug);
+  if (!workspace) {
+    return { ok: false, kind: "unavailable" };
+  }
+
+  const result = await checkWorkflowExpressions(
+    accessToken,
+    workspace.id,
+    workflowId,
+    graph,
+    nodeId,
+    texts,
+  );
+  if (result.kind === "ok") {
+    return { ok: true, results: result.data };
+  }
+  if (result.kind === "unauthorized") {
+    return { ok: false, kind: "unauthorized" };
   }
   if (result.kind === "invalid") {
     return { ok: false, kind: "invalid" };

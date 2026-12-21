@@ -46,5 +46,18 @@ describe("graph-error-text", () => {
       "Format Greeting: expression problem — values.greeting: Unexpected end of expression",
     );
     expect(exprText).not.toMatch(UUID_PATTERN);
+
+    const typeErrText = formatGraphError(
+      {
+        code: "EXPRESSION_TYPE_ERROR",
+        nodeId: "11111111-1111-4111-8111-111111111111",
+        message: "values.out: Field 'totl' does not exist. Known fields: total",
+      },
+      nodeNames,
+    );
+    expect(typeErrText).toBe(
+      "Format Greeting: expression problem — values.out: Field 'totl' does not exist. Known fields: total",
+    );
+    expect(typeErrText).not.toMatch(UUID_PATTERN);
   });
 });

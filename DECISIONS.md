@@ -63,6 +63,31 @@ Expression autocomplete suggestions (`GET /api/v1/expressions/functions`, plain 
 
 Server-side live expression preview (`POST .../runs/{runId}/preview` and shared `TemplateResolver`) is documented in [ADR 0028](docs/adr/0028-expression-preview.md).
 
+Gradual expression type checking (`TypeChecker`, `StepOutputTypes`, `EXPRESSION_TYPE_ERROR`, and `POST .../expressions/check`) is documented in [ADR 0029](docs/adr/0029-expression-type-checker.md).
+
+## Design choices (one line each)
+
+- Hexagonal modules (`engine-core`, `expression`, `node-sdk` free of Spring, database and HTTP code), enforced by `HexagonalArchitectureTest`, to keep the engine testable and replaceable. ADR 0001.
+- Web talks to the API only through Next.js server actions with an HttpOnly access-token cookie; the CSP blocks in-page calls to the API origin, so tokens never reach browser JavaScript. ADRs 0009, 0010, 0021.
+- One validation entry point (`WorkflowValidation` = graph rules + expression checks) is used for save, manual runs and webhook runs, so the editor and the server never disagree. ADR 0026.
+- Drafts with problems can still be saved; problems only block runs, so work is never lost. ADRs 0014, 0026.
+- Expressions are resolved in the worker just before a step runs, with `$env` and `$vars` empty for now. ADR 0025.
+- One parser and one evaluator (Java) serve runs, live checks, suggestions and previews through backend endpoints, instead of a second TypeScript parser. ADRs 0026–0028.
+- Expression error messages never include data values; they name the field, the reason and the position. ADRs 0025, 0026.
+- Live checks and previews wait 400 ms after typing stops and ignore stale answers; a network failure shows nothing instead of blocking the user. ADRs 0026, 0028.
+- The function list (`GET /api/v1/expressions/functions`) is built from `StandardFunctions.registry()`, the same source as the generated `docs/expression-functions.md`. ADR 0027.
+- Field suggestions show field names and types from the open run, never values. ADR 0027.
+- Previews run on the server against the user's own run data, which they can already see in run results; nothing is logged. ADR 0028.
+- The type checker reports an error only when it is certain; unknown data is type `Any`. Node output types are hand-coded per node type until nodes declare output schemas. ADR 0029.
+- Webhook tokens are stored as SHA-256 and the address is shown once; `FLOWLOOM_PUBLIC_API_URL` builds the shown address. ADR 0024.
+- Canvas end-to-end tests wait for element positions to settle before dragging (`waitForStableBox`), because the canvas re-fits after panels open.
+
+### Decisions that deserve an ADR but have none yet
+
+- The 2026-12-18 delivery-order change (screens first; every task must change the UI). Recorded only in the section below.
+- Editor expression support through backend endpoints instead of the SPEC's TypeScript ANTLR target. Spread over ADRs 0026–0028, with no single ADR that names the deviation.
+- Test conventions for the canvas (`waitForStableBox`, `--repeat-each` for new end-to-end specs).
+
 ## Delivery order
 
 2026-12-18: the build order changed to product screens first. Every task from now on must change something visible in the app; the editor's first slice (workflows page, canvas, run button and results, step editing, settings forms) comes next, and the rest of the expression work (type checker, validation endpoint, expressions in node fields) follows it. Reason: after 20 tasks the app showed only sign-up, workspaces and invites, although workflows could already run through the API.

@@ -1,0 +1,134 @@
+# Flowloom progress
+
+Handoff file. Update it at the end of every task. `docs/SPEC.md` is the source of truth; `DECISIONS.md`
+and `docs/adr/` hold the reasons behind choices. Last updated: 2026-12-21.
+
+## Current state
+
+- **Current phase:** Phase 4, Expression language completion. All tasks are reviewed; Phase 4 is done
+  once Task 30 is merged and main CI is green (UNVERIFIED – check after merge).
+- **Last completed task:** Task 30, type checker (reviewed and closed 2026-12-21; to be merged as the
+  `expression-types` branch).
+- **Next task:** not written yet. Next phase is Phase 5, Editor complete (see `docs/SPEC.md`).
+- **Working method:** one small task at a time. The lead writes the task, the developer builds it, the
+  lead reviews the real diff and runs every check plus a real browser run, the owner runs all git and
+  deploy commands. Every task must change something visible in the app (rule since 2026-12-18).
+
+## Completed phases
+
+| Phase | How "Done when" was checked |
+| --- | --- |
+| 1. Foundation | Sign-up, workspaces, invitations, web app shell and CI merged (PRs #1–#12, ADRs 0001–0012). Exact check run: UNVERIFIED – check (earlier conversation; only a summary survives). |
+| 2. Engine core and queue | Graph model, drafts, runs, job queue with leases and fencing, Manual/Webhook triggers, If, Set, HTTP request merged (PRs #13–#16, ADRs 0013–0016). The "worker killed mid-run" and property-test checks: UNVERIFIED – check. |
+| 3. Editor first slice | Workflows page, canvas, run button and results, editing with autosave, settings forms for all 5 nodes, webhook address (PRs #20–#24). Each task was checked in a real browser run; the webhook test runs were checked with `phase3-webhook.spec.ts` against a real stack. One single run of the full chain webhook → Set → If → HTTP built only in the UI: UNVERIFIED – check. |
+
+The parser, evaluator and function library (original Phase 3 work) were done before the reorder:
+PRs #17–#19, ADRs 0017–0019.
+
+## Completed tasks in the current phase (Phase 4)
+
+Task numbers before 23 are not certain in this file; from Task 23 on, Task N = PR #(N−1).
+
+| Task | Name | PR | Main files |
+| --- | --- | --- | --- |
+| 26 | Resolve `{{ }}` expressions in step settings when steps run | #25 | `backend/app-worker/.../worker/ParameterResolver.java`, `WorkerRunner.java`, `LoadedJobContext.java`, `persistence/.../run/JdbcJobQueue.java` (loads earlier step outputs), `web/src/lib/canvas/step-settings.ts` (unclosed-expression check, fx badge), `web/e2e/phase4-expressions.spec.ts`, ADR 0025 |
+| 27 | Check expressions while typing and when saving | #26 | `backend/app-api/.../expression/ExpressionController.java` (`POST /api/v1/expressions/validate`), `security/.../workflow/ExpressionParameterValidator.java`, `WorkflowValidation.java`, `GraphErrorCode.EXPRESSION_INVALID`, `web/src/lib/canvas/use-expression-check.ts`, `web/src/components/canvas/ExpressionErrorHint.tsx`, `web/e2e/phase4-expression-errors.spec.ts`, ADR 0026. Fix 1 and Fix 2: `web/e2e/phase3-editor.spec.ts` `waitForStableBox` (flaky handle drag) |
+| 28 | Suggest functions, step names and fields while typing | #27 | `GET /api/v1/expressions/functions` in `ExpressionController.java`, `FunctionDocsGenerator.formatSignatureLine` (made public), `web/src/lib/canvas/expression-suggest.ts`, `web/src/components/canvas/ExpressionSuggestions.tsx` (`ExpressionInput` combobox), `web/e2e/phase4-expression-suggest.spec.ts`, ADR 0027 |
+| 30 | Type checker: wrong fields, wrong function arguments, unknown functions and steps | (pending) | `backend/expression/.../types/` (`Type`, `TypeEnvironment`, `TypeDiagnostic`, `TypeChecker`), `security/.../workflow/StepOutputTypes.java`, `ExpressionParameterValidator.java` (adds `EXPRESSION_TYPE_ERROR`), `app-api/.../expression/WorkflowExpressionController.java` (`POST /api/v1/workspaces/{ws}/workflows/{wf}/expressions/check`), `StrictWorkflowDraftParser.parseGraph`, `web/src/lib/canvas/use-expression-check.ts` (uses the draft graph), `web/e2e/phase4-type-check.spec.ts`, ADR 0029. `security` now exposes `:expression` as `api` |
+| 29 | Live preview of expressions from the last run (+ `.json` after a step name, If Number type remembered) | #28 | `backend/expression/.../template/TemplateResolver.java` (shared by worker and API), `RunController.java` (`POST .../runs/{runId}/preview`), `web/src/lib/canvas/use-expression-preview.ts`, `web/src/components/canvas/ExpressionPreview.tsx`, `web/e2e/phase4-expression-preview.spec.ts`, ADR 0028 |
+
+Phase 3 tasks for reference: 21 workflows page and canvas (#20), 22 run view (#21), 23 canvas editing
+(#22), 24 step settings panel (#23), 25 webhook address (#24). The numbers for 21 and 22: UNVERIFIED – check.
+
+## Remaining tasks in the current phase
+
+| Task | Name | Goal |
+| --- | --- | --- |
+| — | None | Phase 4 has no remaining tasks. |
+
+Phase 4 "Done when" check (2026-12-21 review of Task 30): all backend tests pass, including
+`TypeCheckerTest` and the JaCoCo gate on `expression`; type errors show exact positions in the editor
+(checked by hand: the underline sits on `totl` only); node settings accept `{{ }}` and run (checked by
+hand: `"doubled": "10 via "`). Main CI after the merge: UNVERIFIED – check.
+
+## Key interfaces
+
+Backend (paths under `backend/`):
+
+- Graph: `engine-core/src/main/java/io/flowloom/engine/graph/WorkflowGraph.java`, `NodeType.java`,
+  `GraphValidator.java` (names trimmed, ≤100 code points, unique case-insensitive), `GraphError.java`,
+  `GraphErrorCode.java` (incl. `EXPRESSION_INVALID`, `EXPRESSION_TYPE_ERROR`).
+- Module rules: `engine-core/src/test/java/io/flowloom/engine/graph/HexagonalArchitectureTest.java`
+  (domain modules `engine-core`, `expression`, `node-sdk` must not import Spring, database or HTTP code).
+- Nodes: `node-sdk/src/main/java/io/flowloom/node/NodeExecutor.java`, `NodeContext.java`, `NodeResult.java`,
+  `HttpTransport.java`; implementations in `nodes-core/src/main/java/io/flowloom/nodes/core/`
+  (`ManualTriggerNode`, `WebhookTriggerNode` → `{body, query, headers}`, `SetNode`, `IfNode`,
+  `HttpRequestNode` → `{statusCode, headers, body}`).
+- Validation entry point for save, manual run and webhook run:
+  `security/src/main/java/io/flowloom/security/workflow/WorkflowValidation.java` (graph errors +
+  `ExpressionParameterValidator`). Use it, not `GraphValidator` directly.
+- Services: `security/.../workflow/WorkflowService.java`, `security/.../run/RunService.java`
+  (`startManualRun`, `getRun`; manual run falls back to a webhook run when only a webhook trigger
+  exists), `security/.../webhook/WebhookService.java` (token stored as SHA-256; URL shown once).
+- Queue and worker: `persistence/src/main/java/io/flowloom/persistence/run/JdbcJobQueue.java`
+  (`SKIP LOCKED`, leases, fencing; `LOAD_CONTEXT_SQL` loads earlier step outputs),
+  `app-worker/src/main/java/io/flowloom/worker/WorkerRunner.java`, `ParameterResolver.java`.
+- Expressions: `expression/src/main/java/io/flowloom/expression/TemplateParser.java`, `Evaluator.java`,
+  `EvaluationContext.java` (roots `$json`, `$node`, `$trigger`, `$run`, `$env`, `$vars`),
+  `FunctionRegistry.java`, `FunctionSignature.java`, `ParamSpec.java`, `Span.java` (UTF-16 offsets),
+  `functions/StandardFunctions.java` (82 functions), `template/TemplateResolver.java`
+  (build context + resolve; data-free error format `"<field path>: <message> (at position N) in {{ … }}"`).
+- API errors: `app-api/src/main/java/io/flowloom/api/error/ApiExceptionHandler.java`
+  (`application/problem+json`).
+- Endpoints added in Phase 4: `POST /api/v1/expressions/validate`, `GET /api/v1/expressions/functions`,
+  `POST /api/v1/workspaces/{ws}/workflows/{wf}/runs/{runId}/preview`,
+  `POST /api/v1/workspaces/{ws}/workflows/{wf}/expressions/check`.
+- Type checker: `expression/src/main/java/io/flowloom/expression/types/TypeChecker.java` (errors only when
+  certain; unknown = `Any`), `security/.../workflow/StepOutputTypes.java` (output type per node type).
+
+Web (paths under `web/src/`):
+
+- Server calls only through server actions: `app/w/workflow-actions.ts`, `app/w/run-actions.ts`,
+  `lib/server/backend.ts` (the CSP blocks in-page fetch to the API origin; HttpOnly access-token cookie).
+- Types: `lib/workflow-types.ts`, `lib/run-types.ts`.
+- Canvas: `components/canvas/WorkflowCanvasView.tsx` (state, autosave, active run, sample run),
+  `StepSettingsPanel.tsx`, `ExpressionSuggestions.tsx`, `ExpressionErrorHint.tsx`, `ExpressionPreview.tsx`,
+  `RunResultsPanel.tsx`, `TestDataPopover.tsx`.
+- Logic: `lib/canvas/step-settings.ts`, `connection-rules.ts`, `editor-commands.ts`,
+  `use-draft-autosave.ts`, `use-run-polling.ts`, `use-expression-check.ts`, `use-expression-preview.ts`,
+  `expression-suggest.ts`, `graph-error-text.ts` (plain text for error codes; never show node IDs).
+
+## Deviations from spec
+
+- **Build order:** changed on 2026-12-18 to product screens first (recorded in `DECISIONS.md` and the
+  SPEC's build phases). Reason: after about 20 tasks the app showed only sign-up, workspaces and invites.
+- **Editor expression support:** the SPEC says the same ANTLR grammar is generated for TypeScript for
+  highlighting, autocomplete, errors and preview. We use backend endpoints instead (validate, functions,
+  preview, and check in Task 30), with a plain input and listbox. There is no syntax highlighting.
+  Reason: one parser and evaluator, no new web dependency. ADRs 0026–0028.
+- **Type checker input (Task 30):** the SPEC says upstream nodes' JSON output schemas. We use
+  hand-coded output types per node type (`StepOutputTypes`), because nodes do not yet declare output
+  schemas. ADR 0029.
+- **Not done yet from the SPEC's expression section:** caching parsed and type-checked expressions per
+  workflow version; `$node.<Name>.items[i]` support (UNVERIFIED – check); `$env` and `$vars` are empty at
+  run time (ADR 0025).
+- **Property tests:** seeded JUnit 6 tests instead of jqwik (ADR 0013).
+- **Next.js pinned to 16.5.1** and **TypeScript 6.0.3** for supply-chain and peer-range reasons
+  (see `DECISIONS.md`).
+
+## Known issues / TODO
+
+- `docs/SPEC.md` is never edited by the developer (`GEMINI.md`); phase status lives in this file. The
+  Task 30 report said SPEC.md was changed, but it was not.
+- When one field has two expression errors, only the first is shown.
+- **Stray files:** test runs can leave `e2e-api.*.log` and `e2e-worker.*.log` in the repo root (seen during
+  Task 30, removed since). Never commit them; add them to `.gitignore` in a later task.
+- **Old GitHub branch:** `expression-checks` still exists on GitHub. Delete it.
+- An evaluator function failure message may include a short, truncated part of a data value (noted in
+  the Task 26 review). Minor.
+- The preview endpoint's `$node` map includes the step itself; the worker's does not. Minor difference.
+- Suggestions: field suggestions need a run to be open; there are no static field suggestions yet.
+- CI sometimes fails with Maven `429 Too Many Requests`; re-run the failed jobs.
+- End-to-end tests that drag on the canvas must wait for positions to settle (`waitForStableBox` in
+  `web/e2e/phase3-editor.spec.ts`).
+- Small UI gaps were fixed in Task 29 (If Number type, `.json` suggestion). No skipped tests are known.

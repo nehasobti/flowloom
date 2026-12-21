@@ -128,4 +128,44 @@ describe("useExpressionCheck", () => {
     expect(validate).toHaveBeenCalledTimes(1);
     expect(result.current).toBeNull();
   });
+
+  it("uses workflow check action with draft graph when workflow context is provided", async () => {
+    const checkWorkflow = vi.fn(async (): Promise<ValidateExpressionsActionResult> => ({
+      ok: true,
+      results: [
+        {
+          errors: [
+            { start: 9, end: 13, message: "Field 'totl' does not exist. Known fields: total" },
+          ],
+        },
+      ],
+    }));
+    const graph = { nodes: [], edges: [] };
+
+    const { result } = renderHook(() =>
+      useExpressionCheck("{{ $json.totl }}", {
+        workspaceSlug: "acme",
+        workflowId: "00000000-0000-4000-8000-000000000001",
+        graph,
+        nodeId: "reply",
+        checkWorkflow,
+      }),
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(EXPRESSION_CHECK_DEBOUNCE_MS);
+    });
+    expect(checkWorkflow).toHaveBeenCalledWith(
+      "acme",
+      "00000000-0000-4000-8000-000000000001",
+      graph,
+      "reply",
+      ["{{ $json.totl }}"],
+    );
+    expect(result.current).toEqual({
+      start: 9,
+      end: 13,
+      message: "Field 'totl' does not exist. Known fields: total",
+    });
+  });
 });

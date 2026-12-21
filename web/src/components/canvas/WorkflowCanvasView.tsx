@@ -1158,6 +1158,7 @@ export function WorkflowCanvasView({
             editable={isEditable}
             workspaceSlug={workspaceSlug}
             workflowId={workflow.id}
+            graph={draftGraph}
             expressionFunctions={expressionFunctions}
             sampleRunId={effectiveSampleRun?.id ?? null}
             hasSampleRunForNode={Boolean(
