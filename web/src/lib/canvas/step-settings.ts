@@ -1,4 +1,4 @@
-import type { WorkflowGraph, WorkflowNode, WorkflowNodeType } from "@/lib/workflow-types";
+import type { WorkflowNode, WorkflowNodeType } from "@/lib/workflow-types";
 
 export const MAX_NODE_NAME_CODE_POINTS = 100;
 export const DEFAULT_HTTP_TIMEOUT_SECONDS = 10;
@@ -200,42 +200,6 @@ export function parseTimeoutSeconds(raw: string): ParseTimeoutResult {
     return { ok: false, error: "Enter a whole number from 1 to 30" };
   }
   return { ok: true, timeoutMs: seconds * 1000 };
-}
-
-export function renameNodeInGraph(
-  graph: WorkflowGraph,
-  nodeId: string,
-  name: string,
-): WorkflowGraph {
-  const trimmed = name.trim();
-  let changed = false;
-  const nodes = graph.nodes.map((node) => {
-    if (node.id !== nodeId) {
-      return node;
-    }
-    if (node.name === trimmed) {
-      return node;
-    }
-    changed = true;
-    return { ...node, name: trimmed };
-  });
-  return changed ? { nodes, edges: graph.edges } : graph;
-}
-
-export function updateNodeParameters(
-  graph: WorkflowGraph,
-  nodeId: string,
-  parameters: Record<string, unknown>,
-): WorkflowGraph {
-  let found = false;
-  const nodes = graph.nodes.map((node) => {
-    if (node.id !== nodeId) {
-      return node;
-    }
-    found = true;
-    return { ...node, parameters };
-  });
-  return found ? { nodes, edges: graph.edges } : graph;
 }
 
 export function validateNodeName(

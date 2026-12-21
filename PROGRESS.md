@@ -5,11 +5,9 @@ and `docs/adr/` hold the reasons behind choices. Last updated: 2026-12-21.
 
 ## Current state
 
-- **Current phase:** Phase 4, Expression language completion. All tasks are reviewed; Phase 4 is done
-  once Task 30 is merged and main CI is green (UNVERIFIED – check after merge).
-- **Last completed task:** Task 30, type checker (reviewed and closed 2026-12-21; to be merged as the
-  `expression-types` branch).
-- **Next task:** not written yet. Next phase is Phase 5, Editor complete (see `docs/SPEC.md`).
+- **Current phase:** Phase 5, Editor complete.
+- **Last completed task:** Task 31, undo and redo (2026-12-21; pending review and merge).
+- **Next task:** Task 32, Step list from the server, recent and favourites (see Remaining tasks below).
 - **Working method:** one small task at a time. The lead writes the task, the developer builds it, the
   lead reviews the real diff and runs every check plus a real browser run, the owner runs all git and
   deploy commands. Every task must change something visible in the app (rule since 2026-12-18).
@@ -37,14 +35,31 @@ Task numbers before 23 are not certain in this file; from Task 23 on, Task N = P
 | 30 | Type checker: wrong fields, wrong function arguments, unknown functions and steps | (pending) | `backend/expression/.../types/` (`Type`, `TypeEnvironment`, `TypeDiagnostic`, `TypeChecker`), `security/.../workflow/StepOutputTypes.java`, `ExpressionParameterValidator.java` (adds `EXPRESSION_TYPE_ERROR`), `app-api/.../expression/WorkflowExpressionController.java` (`POST /api/v1/workspaces/{ws}/workflows/{wf}/expressions/check`), `StrictWorkflowDraftParser.parseGraph`, `web/src/lib/canvas/use-expression-check.ts` (uses the draft graph), `web/e2e/phase4-type-check.spec.ts`, ADR 0029. `security` now exposes `:expression` as `api` |
 | 29 | Live preview of expressions from the last run (+ `.json` after a step name, If Number type remembered) | #28 | `backend/expression/.../template/TemplateResolver.java` (shared by worker and API), `RunController.java` (`POST .../runs/{runId}/preview`), `web/src/lib/canvas/use-expression-preview.ts`, `web/src/components/canvas/ExpressionPreview.tsx`, `web/e2e/phase4-expression-preview.spec.ts`, ADR 0028 |
 
+## Completed tasks in the current phase (Phase 5)
+
+| Task | Name | PR | Main files |
+| --- | --- | --- | --- |
+| 31 | Undo and redo | (pending) | `web/src/lib/canvas/history.ts` (incl. `renameStepCommand`), `web/src/lib/canvas/use-editor-history.ts`, `web/src/lib/canvas/editor-commands.ts`, `web/src/lib/canvas/step-settings.ts`, `web/src/components/canvas/WorkflowCanvasView.tsx`, `web/src/components/canvas/CanvasTopBar.tsx`, `web/e2e/phase5-undo.spec.ts`, ADR 0030. Fix 1: trim step names on rename (`renameStepCommand`) and remove unused graph mutation helpers |
+
 Phase 3 tasks for reference: 21 workflows page and canvas (#20), 22 run view (#21), 23 canvas editing
 (#22), 24 step settings panel (#23), 25 webhook address (#24). The numbers for 21 and 22: UNVERIFIED – check.
 
 ## Remaining tasks in the current phase
 
+Phase 4 has no remaining tasks. Phase 5 (Editor complete) tasks, in order:
+
 | Task | Name | Goal |
 | --- | --- | --- |
-| — | None | Phase 4 has no remaining tasks. |
+| 32 | Step list from the server, recent and favourites | The add-step panel loads step types from a new `GET /api/v1/node-types`, shows Recently used and Favourites, and Tab inserts a step after the selected one and connects it. |
+| 33 | Command palette and shortcuts | Ctrl+K opens a searchable list of every editor action with its shortcut; `?` shows all shortcuts. |
+| 34 | Settings forms from node schemas (part 1) | Steps publish parameter schemas; Manual, Webhook and HTTP request settings are drawn from them; the server reports wrong settings as problems. |
+| 35 | Settings forms from node schemas (part 2) | Set and If settings are drawn from schemas too; the hand-built forms and copied rules are removed. |
+| 36 | Data panel | The settings drawer shows the step's input and output as table, JSON or field list; drag a field into a setting to insert its expression. |
+| 37 | Expression editor complete | Field suggestions without a run, function signature help while typing, and a larger expression editor window. |
+| 38 | Test this step | "Test this step" runs only the selected step with sample input and shows its output. |
+| 39 | Publish | A Publish button saves an immutable version with a message; live webhook calls run the published version. |
+| 40 | Versions | A versions list with author, message and date; open any version read-only and restore it into the draft. |
+| 41 | Phase 5 "Done when" check | The lead workflow is built, tested, published and run from a real webhook only through the UI, checked by an end-to-end test. |
 
 Phase 4 "Done when" check (2026-12-21 review of Task 30): all backend tests pass, including
 `TypeCheckerTest` and the JaCoCo gate on `expression`; type errors show exact positions in the editor
@@ -95,6 +110,7 @@ Web (paths under `web/src/`):
   `StepSettingsPanel.tsx`, `ExpressionSuggestions.tsx`, `ExpressionErrorHint.tsx`, `ExpressionPreview.tsx`,
   `RunResultsPanel.tsx`, `TestDataPopover.tsx`.
 - Logic: `lib/canvas/step-settings.ts`, `connection-rules.ts`, `editor-commands.ts`,
+  `history.ts` (`EditorCommand`, 200-step undo/redo), `use-editor-history.ts` (1 s edit merging),
   `use-draft-autosave.ts`, `use-run-polling.ts`, `use-expression-check.ts`, `use-expression-preview.ts`,
   `expression-suggest.ts`, `graph-error-text.ts` (plain text for error codes; never show node IDs).
 

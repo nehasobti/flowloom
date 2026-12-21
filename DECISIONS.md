@@ -65,6 +65,8 @@ Server-side live expression preview (`POST .../runs/{runId}/preview` and shared 
 
 Gradual expression type checking (`TypeChecker`, `StepOutputTypes`, `EXPRESSION_TYPE_ERROR`, and `POST .../expressions/check`) is documented in [ADR 0029](docs/adr/0029-expression-type-checker.md).
 
+Command-pattern canvas undo and redo (200-step page-session history, 1-second settings/rename merging, and autosave integration) is documented in [ADR 0030](docs/adr/0030-undo-redo.md).
+
 ## Design choices (one line each)
 
 - Hexagonal modules (`engine-core`, `expression`, `node-sdk` free of Spring, database and HTTP code), enforced by `HexagonalArchitectureTest`, to keep the engine testable and replaceable. ADR 0001.
@@ -81,6 +83,7 @@ Gradual expression type checking (`TypeChecker`, `StepOutputTypes`, `EXPRESSION_
 - The type checker reports an error only when it is certain; unknown data is type `Any`. Node output types are hand-coded per node type until nodes declare output schemas. ADR 0029.
 - Webhook tokens are stored as SHA-256 and the address is shown once; `FLOWLOOM_PUBLIC_API_URL` builds the shown address. ADR 0024.
 - Canvas end-to-end tests wait for element positions to settle before dragging (`waitForStableBox`), because the canvas re-fits after panels open.
+- Canvas undo and redo use the command pattern in client page-session memory (200 steps, 1-second merge for same-step settings/rename edits) and save through the existing draft autosave path without backend changes. ADR 0030.
 
 ### Decisions that deserve an ADR but have none yet
 
