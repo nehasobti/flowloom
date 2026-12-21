@@ -29,7 +29,7 @@ import {
   type RefObject,
 } from "react";
 import { getRunAction, listRunsAction, startRunAction } from "@/app/w/run-actions";
-import { saveWorkflowDraftAction } from "@/app/w/workflow-actions";
+import { listExpressionFunctionsAction, saveWorkflowDraftAction } from "@/app/w/workflow-actions";
 import { Button } from "@/components/Button";
 import { canConnect, isValidGraphConnection } from "@/lib/canvas/connection-rules";
 import {
@@ -65,6 +65,7 @@ import {
   type RunSummaryResponse,
 } from "@/lib/run-types";
 import type {
+  ExpressionFunctionInfo,
   GraphErrorResponse,
   WorkflowGraph,
   WorkflowNodePosition,
@@ -388,6 +389,24 @@ export function WorkflowCanvasView({
     nodeId: string;
     message: string;
   } | null>(null);
+  const [expressionFunctions, setExpressionFunctions] = useState<ExpressionFunctionInfo[]>([]);
+  const [sampleRun, setSampleRun] = useState<RunDetailResponse | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void listExpressionFunctionsAction()
+      .then((res) => {
+        if (!cancelled && res.ok) {
+          setExpressionFunctions(res.functions);
+        }
+      })
+      .catch(() => {
+        // Degrade gracefully: roots, step names, and sample fields still work.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleUnauthorized = useCallback(() => {
     router.replace("/auth/clear-session");
@@ -859,10 +878,13 @@ export function WorkflowCanvasView({
   );
 
   const exitRunView = useCallback(() => {
+    if (activeRun) {
+      setSampleRun(activeRun);
+    }
     setActiveRunId(null);
     setSelectedRunNodeId(null);
     syncRunQueryParam(null);
-  }, [syncRunQueryParam]);
+  }, [activeRun, syncRunQueryParam]);
 
   const handleStartRun = useCallback(
     async (payload: Record<string, unknown>) => {
@@ -922,10 +944,26 @@ export function WorkflowCanvasView({
     [handleDeleteNode, handleDuplicateNode, isEditable, triggerPresent],
   );
 
+  const effectiveSampleRun = activeRun ?? sampleRun;
+
   const nodeNames = useMemo(
     () => new Map(draftGraph.nodes.map((node) => [node.id, node.name])),
     [draftGraph.nodes],
   );
+
+  const sampleOutputsByName = useMemo(() => {
+    if (!effectiveSampleRun) {
+      return null;
+    }
+    const map = new Map<string, Record<string, unknown>>();
+    for (const step of effectiveSampleRun.nodes) {
+      if (step.output && typeof step.output === "object" && !Array.isArray(step.output)) {
+        const currentName = nodeNames.get(step.nodeId) ?? step.name;
+        map.set(currentName, step.output);
+      }
+    }
+    return map;
+  }, [effectiveSampleRun, nodeNames]);
 
   return (
     <div className={styles.canvasShell}>
@@ -1120,6 +1158,12 @@ export function WorkflowCanvasView({
             editable={isEditable}
             workspaceSlug={workspaceSlug}
             workflowId={workflow.id}
+            expressionFunctions={expressionFunctions}
+            sampleInput={
+              effectiveSampleRun?.nodes.find((step) => step.nodeId === singleSelectedNode.id)
+                ?.input ?? null
+            }
+            sampleOutputsByName={sampleOutputsByName}
             onClose={clearNodeSelection}
             onRename={handleRenameNode}
             onUpdateParameters={handleUpdateNodeParameters}

@@ -1,12 +1,21 @@
 package io.flowloom.api.expression;
 
+import io.flowloom.expression.ExpressionFunction;
+import io.flowloom.expression.FunctionSignature;
 import io.flowloom.expression.ParseResult;
 import io.flowloom.expression.Template;
 import io.flowloom.expression.TemplateParser;
+import io.flowloom.expression.functions.FunctionDocsGenerator;
+import io.flowloom.expression.functions.StandardFunctions;
 import io.flowloom.security.identity.FieldViolation;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -18,6 +27,27 @@ public class ExpressionController {
 
   public static final int MAX_TEXTS = 50;
   public static final int MAX_TEXT_LENGTH = 10_000;
+
+  private static final ExpressionFunctionsResponse FUNCTIONS_RESPONSE =
+      new ExpressionFunctionsResponse(
+          StandardFunctions.registry().asMap().values().stream()
+              .map(ExpressionFunction::signature)
+              .sorted(Comparator.comparing(FunctionSignature::name))
+              .map(sig ->
+                  new ExpressionFunctionResponse(
+                      sig.name(),
+                      FunctionDocsGenerator.formatSignatureLine(sig),
+                      sig.description(),
+                      sig.example()))
+              .toList());
+
+  private static final CacheControl FUNCTIONS_CACHE_CONTROL =
+      CacheControl.maxAge(Duration.ofHours(1)).cachePrivate();
+
+  @GetMapping(value = "/functions", produces = MediaType.APPLICATION_JSON_VALUE)
+  public ResponseEntity<ExpressionFunctionsResponse> listFunctions() {
+    return ResponseEntity.ok().cacheControl(FUNCTIONS_CACHE_CONTROL).body(FUNCTIONS_RESPONSE);
+  }
 
   @PostMapping(
       value = "/validate",
