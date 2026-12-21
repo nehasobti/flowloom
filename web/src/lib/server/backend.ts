@@ -1518,3 +1518,51 @@ export async function previewExpressions(
   }
   return { kind: "unavailable" };
 }
+
+export async function checkWorkflowExpressions(
+  accessToken: string,
+  workspaceId: string,
+  workflowId: string,
+  graph: WorkflowGraph,
+  nodeId: string,
+  texts: readonly string[],
+  fetchImpl: FetchLike = globalThis.fetch,
+  baseUrl: string = getApiBaseUrl(),
+): Promise<BackendResult<ExpressionValidationItem[]>> {
+  let response: Response;
+  try {
+    response = await fetchImpl(
+      `${baseUrl}/api/v1/workspaces/${encodeURIComponent(workspaceId)}/workflows/${encodeURIComponent(workflowId)}/expressions/check`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ graph, nodeId, texts }),
+        cache: "no-store",
+      },
+    );
+  } catch {
+    return { kind: "unavailable" };
+  }
+
+  if (response.status === 200) {
+    const parsed = parseExpressionValidationResults(await readJsonSafely(response));
+    return parsed ? { kind: "ok", data: parsed } : { kind: "unavailable" };
+  }
+  if (response.status === 400) {
+    return { kind: "invalid" };
+  }
+  if (response.status === 401) {
+    return { kind: "unauthorized" };
+  }
+  if (response.status === 403) {
+    return { kind: "forbidden" };
+  }
+  if (response.status === 404) {
+    return { kind: "notFound" };
+  }
+  return { kind: "unavailable" };
+}

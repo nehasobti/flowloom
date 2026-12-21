@@ -24,6 +24,7 @@ export function graphErrorText(code: string): string {
     case "DUPLICATE_EDGE":
       return "These steps are already connected";
     case "EXPRESSION_INVALID":
+    case "EXPRESSION_TYPE_ERROR":
       return "Expression problem";
     default:
       return "This step has a problem";
@@ -34,7 +35,7 @@ export function formatGraphError(
   error: Pick<GraphErrorResponse, "code"> & Partial<Pick<GraphErrorResponse, "nodeId" | "message">>,
   nodeNames?: ReadonlyMap<string, string>,
 ): string {
-  if (error.code === "EXPRESSION_INVALID") {
+  if (error.code === "EXPRESSION_INVALID" || error.code === "EXPRESSION_TYPE_ERROR") {
     const stepName = (error.nodeId && nodeNames?.get(error.nodeId)) || "Step";
     const detail = error.message?.trim();
     return detail

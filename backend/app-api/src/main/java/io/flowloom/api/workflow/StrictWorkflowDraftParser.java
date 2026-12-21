@@ -60,6 +60,15 @@ public final class StrictWorkflowDraftParser {
     return new ParsedDraftRequest(name, revision, graph);
   }
 
+  public WorkflowGraph parseGraph(JsonNode graphNode) {
+    List<GraphMappingError> errors = new ArrayList<>();
+    WorkflowGraph graph = readGraph(graphNode, errors);
+    if (!errors.isEmpty() || graph == null) {
+      throw new InvalidGraphPayloadException(errors);
+    }
+    return graph;
+  }
+
   private static WorkflowGraph readGraph(JsonNode graphNode, List<GraphMappingError> errors) {
     if (graphNode == null || graphNode.isNull()) {
       errors.add(new GraphMappingError("graph", "Field is required"));

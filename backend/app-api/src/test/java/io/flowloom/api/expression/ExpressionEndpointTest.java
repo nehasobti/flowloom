@@ -280,6 +280,134 @@ class ExpressionEndpointTest {
         .isEqualTo("invalid_workflow");
   }
 
+  @Test
+  void workflowExpressionCheckReturnsTypeErrorsWithExactSpansAndEnforcesAuthAndLimits() {
+    String ownerToken = signUpAndLogin("tc-owner@example.com", "Owner").accessToken();
+    String outsiderToken = signUpAndLogin("tc-outsider@example.com", "Outsider").accessToken();
+    UUID wsId = createWorkspace(ownerToken, "TypeCheck WS", "tc-ws");
+
+    WorkflowResponse created =
+        client
+            .post()
+            .uri("/api/v1/workspaces/" + wsId + "/workflows")
+            .header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(Map.of("name", "TC Flow"))
+            .exchange()
+            .expectStatus()
+            .isCreated()
+            .expectBody(WorkflowResponse.class)
+            .returnResult()
+            .getResponseBody();
+    assertNotNull(created);
+
+    String checkUri =
+        "/api/v1/workspaces/" + wsId + "/workflows/" + created.id() + "/expressions/check";
+
+    Map<String, Object> graph =
+        Map.of(
+            "nodes",
+            List.of(
+                Map.of(
+                    "id", "m1",
+                    "type", "manualTrigger",
+                    "name", "Manual trigger",
+                    "parameters", Map.of(),
+                    "position", Map.of("x", 0, "y", 0)),
+                Map.of(
+                    "id", "order",
+                    "type", "set",
+                    "name", "Order",
+                    "parameters", Map.of("keepInput", false, "values", Map.of("total", 5)),
+                    "position", Map.of("x", 200, "y", 0)),
+                Map.of(
+                    "id", "reply",
+                    "type", "set",
+                    "name", "Reply",
+                    "parameters", Map.of("keepInput", true, "values", Map.of("out", "ok")),
+                    "position", Map.of("x", 400, "y", 0))),
+            "edges",
+            List.of(
+                Map.of("source", "m1", "sourceOutput", "main", "target", "order"),
+                Map.of("source", "order", "sourceOutput", "main", "target", "reply")));
+
+    String badFieldText = "{{ $json.totl }}";
+    ValidateExpressionsResponse resp =
+        client
+            .post()
+            .uri(checkUri)
+            .header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(
+                Map.of(
+                    "graph",
+                    graph,
+                    "nodeId",
+                    "reply",
+                    "texts",
+                    List.of("{{ $json.total * 2 }}", badFieldText, "{{ $node[\"Nope\"].json.x }}")))
+            .exchange()
+            .expectStatus()
+            .isOk()
+            .expectBody(ValidateExpressionsResponse.class)
+            .returnResult()
+            .getResponseBody();
+
+    assertNotNull(resp);
+    assertEquals(3, resp.results().size());
+    assertTrue(resp.results().get(0).errors().isEmpty());
+
+    ExpressionValidationErrorResponse fieldErr = resp.results().get(1).errors().getFirst();
+    assertEquals("totl", badFieldText.substring(fieldErr.start(), fieldErr.end()));
+    assertTrue(fieldErr.message().contains("Field 'totl' does not exist"), fieldErr.message());
+
+    ExpressionValidationErrorResponse stepErr = resp.results().get(2).errors().getFirst();
+    assertTrue(stepErr.message().contains("No step named 'Nope'"), stepErr.message());
+
+    // Unknown nodeId -> 400
+    client
+        .post()
+        .uri(checkUri)
+        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
+        .contentType(MediaType.APPLICATION_JSON)
+        .body(Map.of("graph", graph, "nodeId", "missing-node", "texts", List.of("ok")))
+        .exchange()
+        .expectStatus()
+        .isBadRequest();
+
+    // Limits -> 400
+    client
+        .post()
+        .uri(checkUri)
+        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
+        .contentType(MediaType.APPLICATION_JSON)
+        .body(Map.of("graph", graph, "nodeId", "reply", "texts", Collections.nCopies(51, "ok")))
+        .exchange()
+        .expectStatus()
+        .isBadRequest();
+
+    // Non-member -> 404 (matching existing workflow endpoints)
+    client
+        .post()
+        .uri(checkUri)
+        .header(HttpHeaders.AUTHORIZATION, "Bearer " + outsiderToken)
+        .contentType(MediaType.APPLICATION_JSON)
+        .body(Map.of("graph", graph, "nodeId", "reply", "texts", List.of("ok")))
+        .exchange()
+        .expectStatus()
+        .isNotFound();
+
+    // Unauthenticated -> 401
+    client
+        .post()
+        .uri(checkUri)
+        .contentType(MediaType.APPLICATION_JSON)
+        .body(Map.of("graph", graph, "nodeId", "reply", "texts", List.of("ok")))
+        .exchange()
+        .expectStatus()
+        .isUnauthorized();
+  }
+
   private LoginResponse signUpAndLogin(String email, String displayName) {
     client
         .post()

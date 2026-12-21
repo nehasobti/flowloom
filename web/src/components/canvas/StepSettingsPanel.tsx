@@ -40,7 +40,7 @@ import {
   useExpressionPreview,
   type PreviewExpressionsFn,
 } from "@/lib/canvas/use-expression-preview";
-import type { ExpressionFunctionInfo, WorkflowNode } from "@/lib/workflow-types";
+import type { ExpressionFunctionInfo, WorkflowGraph, WorkflowNode } from "@/lib/workflow-types";
 import { ExpressionErrorHint } from "./ExpressionErrorHint";
 import { ExpressionPreview } from "./ExpressionPreview";
 import { ExpressionInput } from "./ExpressionSuggestions";
@@ -66,6 +66,7 @@ export interface StepSettingsPanelProps {
   editable: boolean;
   workspaceSlug?: string;
   workflowId?: string;
+  graph?: WorkflowGraph;
   onClose: () => void;
   onRename: (nodeId: string, name: string) => void;
   onUpdateParameters: (nodeId: string, parameters: Record<string, unknown>) => void;
@@ -140,6 +141,7 @@ function SetSettingsFields({
   editable,
   workspaceSlug,
   workflowId,
+  graph,
   sampleRunId,
   hasSampleRunForNode,
   onUpdateParameters,
@@ -152,6 +154,7 @@ function SetSettingsFields({
   editable: boolean;
   workspaceSlug?: string;
   workflowId?: string;
+  graph?: WorkflowGraph;
   sampleRunId?: string | null;
   hasSampleRunForNode?: boolean;
   onUpdateParameters: (nodeId: string, parameters: Record<string, unknown>) => void;
@@ -224,6 +227,10 @@ function SetSettingsFields({
   );
   const expressionErrors = useExpressionChecks(expressionEntries, {
     validate: validateExpressions,
+    workspaceSlug,
+    workflowId,
+    graph,
+    nodeId: node.id,
   });
 
   const previewEntries = useMemo(
@@ -463,6 +470,7 @@ function IfSettingsFields({
   editable,
   workspaceSlug,
   workflowId,
+  graph,
   sampleRunId,
   hasSampleRunForNode,
   onUpdateParameters,
@@ -475,6 +483,7 @@ function IfSettingsFields({
   editable: boolean;
   workspaceSlug?: string;
   workflowId?: string;
+  graph?: WorkflowGraph;
   sampleRunId?: string | null;
   hasSampleRunForNode?: boolean;
   onUpdateParameters: (nodeId: string, parameters: Record<string, unknown>) => void;
@@ -542,6 +551,10 @@ function IfSettingsFields({
   const exprError = useExpressionCheck(rawValue, {
     enabled: needsValue && valueKind !== "boolean",
     validate: validateExpressions,
+    workspaceSlug,
+    workflowId,
+    graph,
+    nodeId: node.id,
   });
   const showExprHint = Boolean(exprError && !valueError);
   const combinedLocalError = localError ?? exprError?.message ?? null;
@@ -727,6 +740,7 @@ function HttpSettingsFields({
   editable,
   workspaceSlug,
   workflowId,
+  graph,
   sampleRunId,
   hasSampleRunForNode,
   onUpdateParameters,
@@ -739,6 +753,7 @@ function HttpSettingsFields({
   editable: boolean;
   workspaceSlug?: string;
   workflowId?: string;
+  graph?: WorkflowGraph;
   sampleRunId?: string | null;
   hasSampleRunForNode?: boolean;
   onUpdateParameters: (nodeId: string, parameters: Record<string, unknown>) => void;
@@ -823,6 +838,10 @@ function HttpSettingsFields({
 
   const httpExpressionErrors = useExpressionChecks(httpExpressionEntries, {
     validate: validateExpressions,
+    workspaceSlug,
+    workflowId,
+    graph,
+    nodeId: node.id,
   });
 
   const firstExprError = useMemo(() => {
@@ -1640,6 +1659,7 @@ function StepSettingsForm({
   editable,
   workspaceSlug,
   workflowId,
+  graph,
   onClose,
   onRename,
   onUpdateParameters,
@@ -1777,6 +1797,7 @@ function StepSettingsForm({
           editable={editable}
           workspaceSlug={workspaceSlug}
           workflowId={workflowId}
+          graph={graph}
           sampleRunId={sampleRunId}
           hasSampleRunForNode={hasSampleRunForNode}
           onUpdateParameters={onUpdateParameters}
@@ -1793,6 +1814,7 @@ function StepSettingsForm({
           editable={editable}
           workspaceSlug={workspaceSlug}
           workflowId={workflowId}
+          graph={graph}
           sampleRunId={sampleRunId}
           hasSampleRunForNode={hasSampleRunForNode}
           onUpdateParameters={onUpdateParameters}
@@ -1809,6 +1831,7 @@ function StepSettingsForm({
           editable={editable}
           workspaceSlug={workspaceSlug}
           workflowId={workflowId}
+          graph={graph}
           sampleRunId={sampleRunId}
           hasSampleRunForNode={hasSampleRunForNode}
           onUpdateParameters={onUpdateParameters}

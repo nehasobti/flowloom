@@ -2,21 +2,37 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  checkExpressionsAction,
   validateExpressionsAction,
   type ValidateExpressionsActionResult,
 } from "@/app/w/workflow-actions";
 import { hasUnclosedExpression } from "@/lib/canvas/step-settings";
-import type { ExpressionSyntaxError } from "@/lib/workflow-types";
+import type { ExpressionSyntaxError, WorkflowGraph } from "@/lib/workflow-types";
 
 export const EXPRESSION_CHECK_DEBOUNCE_MS = 400;
 
 export type ValidateExpressionsFn = (texts: string[]) => Promise<ValidateExpressionsActionResult>;
+export type CheckExpressionsFn = (
+  workspaceSlug: string,
+  workflowId: string,
+  graph: WorkflowGraph,
+  nodeId: string,
+  texts: string[],
+) => Promise<ValidateExpressionsActionResult>;
+
+export interface WorkflowCheckContext {
+  workspaceSlug?: string;
+  workflowId?: string;
+  graph?: WorkflowGraph;
+  nodeId?: string;
+  checkWorkflow?: CheckExpressionsFn;
+}
 
 export function shouldCheckExpressionText(text: string): boolean {
   return text.includes("{{") && !hasUnclosedExpression(text);
 }
 
-export interface UseExpressionCheckOptions {
+export interface UseExpressionCheckOptions extends WorkflowCheckContext {
   enabled?: boolean;
   validate?: ValidateExpressionsFn;
   debounceMs?: number;
@@ -28,20 +44,38 @@ export function useExpressionCheck(
 ): ExpressionSyntaxError | null {
   const {
     enabled = true,
-    validate = validateExpressionsAction,
+    validate,
+    workspaceSlug,
+    workflowId,
+    graph,
+    nodeId,
+    checkWorkflow = checkExpressionsAction,
     debounceMs = EXPRESSION_CHECK_DEBOUNCE_MS,
   } = options;
 
+  const useWorkflowCheck = Boolean(!validate && workspaceSlug && workflowId && graph && nodeId);
+  const effectiveValidate: ValidateExpressionsFn = useMemo(() => {
+    if (validate) {
+      return validate;
+    }
+    if (workspaceSlug && workflowId && graph && nodeId) {
+      return (texts: string[]) => checkWorkflow(workspaceSlug, workflowId, graph, nodeId, texts);
+    }
+    return validateExpressionsAction;
+  }, [checkWorkflow, graph, nodeId, validate, workflowId, workspaceSlug]);
+
+  const contextTag = useWorkflowCheck ? `${workspaceSlug}:${workflowId}:${nodeId}` : "syntax";
   const eligible = enabled && shouldCheckExpressionText(text);
   const [checked, setChecked] = useState<{
     text: string;
+    contextTag: string;
     error: ExpressionSyntaxError | null;
-  }>({ text: "", error: null });
+  }>({ text: "", contextTag: "", error: null });
 
-  const validateRef = useRef(validate);
+  const validateRef = useRef(effectiveValidate);
   useEffect(() => {
-    validateRef.current = validate;
-  }, [validate]);
+    validateRef.current = effectiveValidate;
+  }, [effectiveValidate]);
 
   const requestIdRef = useRef(0);
 
@@ -60,26 +94,26 @@ export function useExpressionCheck(
             return;
           }
           if (!res.ok) {
-            setChecked({ text, error: null });
+            setChecked({ text, contextTag, error: null });
             return;
           }
           const firstError = res.results[0]?.errors[0] ?? null;
-          setChecked({ text, error: firstError });
+          setChecked({ text, contextTag, error: firstError });
         })
         .catch(() => {
           if (requestId !== requestIdRef.current) {
             return;
           }
-          setChecked({ text, error: null });
+          setChecked({ text, contextTag, error: null });
         });
     }, debounceMs);
 
     return () => {
       clearTimeout(timer);
     };
-  }, [debounceMs, eligible, text]);
+  }, [contextTag, debounceMs, eligible, graph, text]);
 
-  if (!eligible || checked.text !== text) {
+  if (!eligible || checked.text !== text || checked.contextTag !== contextTag) {
     return null;
   }
   return checked.error;
@@ -96,9 +130,24 @@ export function useExpressionChecks(
 ): ReadonlyMap<string, ExpressionSyntaxError> {
   const {
     enabled = true,
-    validate = validateExpressionsAction,
+    validate,
+    workspaceSlug,
+    workflowId,
+    graph,
+    nodeId,
+    checkWorkflow = checkExpressionsAction,
     debounceMs = EXPRESSION_CHECK_DEBOUNCE_MS,
   } = options;
+
+  const effectiveValidate: ValidateExpressionsFn = useMemo(() => {
+    if (validate) {
+      return validate;
+    }
+    if (workspaceSlug && workflowId && graph && nodeId) {
+      return (texts: string[]) => checkWorkflow(workspaceSlug, workflowId, graph, nodeId, texts);
+    }
+    return validateExpressionsAction;
+  }, [checkWorkflow, graph, nodeId, validate, workflowId, workspaceSlug]);
 
   const eligibleEntries = useMemo(
     () => (enabled ? entries.filter((entry) => shouldCheckExpressionText(entry.text)) : []),
@@ -114,10 +163,10 @@ export function useExpressionChecks(
     ReadonlyMap<string, { text: string; error: ExpressionSyntaxError | null }>
   >(() => new Map());
 
-  const validateRef = useRef(validate);
+  const validateRef = useRef(effectiveValidate);
   useEffect(() => {
-    validateRef.current = validate;
-  }, [validate]);
+    validateRef.current = effectiveValidate;
+  }, [effectiveValidate]);
 
   const entriesRef = useRef(eligibleEntries);
   useEffect(() => {
@@ -162,7 +211,7 @@ export function useExpressionChecks(
     return () => {
       clearTimeout(timer);
     };
-  }, [debounceMs, signature]);
+  }, [debounceMs, graph, signature]);
 
   return useMemo(() => {
     const active = new Map<string, ExpressionSyntaxError>();
