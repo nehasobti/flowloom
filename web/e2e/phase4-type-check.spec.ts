@@ -66,6 +66,7 @@ test("Phase 4 type check: closed Set fields, wrong function arg, unknown step, t
   await page
     .getByRole("dialog", { name: "Add step" })
     .getByRole("option", { name: /^Set\b/ })
+    .first()
     .click();
   await expect(page.locator(".react-flow__node")).toHaveCount(2);
 
@@ -83,6 +84,7 @@ test("Phase 4 type check: closed Set fields, wrong function arg, unknown step, t
   await page
     .getByRole("dialog", { name: "Add step" })
     .getByRole("option", { name: /^Set\b/ })
+    .first()
     .click();
   await expect(page.locator(".react-flow__node")).toHaveCount(3);
 

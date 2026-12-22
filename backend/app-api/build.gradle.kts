@@ -8,6 +8,7 @@ dependencies {
   implementation(project(":security"))
   implementation(project(":persistence"))
   implementation(project(":expression"))
+  implementation(project(":nodes-core"))
   implementation(libs.spring.boot.starter.webmvc)
   implementation(libs.spring.boot.starter.actuator)
   implementation(libs.spring.boot.starter.jdbc)
@@ -18,7 +19,6 @@ dependencies {
   runtimeOnly(libs.bouncycastle.bcprov)
 
   testImplementation(testFixtures(project(":persistence")))
-  testImplementation(project(":nodes-core"))
   testImplementation(libs.spring.boot.starter.webmvc.test)
   testImplementation(libs.spring.boot.starter.security.test)
   testImplementation(libs.spring.boot.testcontainers)

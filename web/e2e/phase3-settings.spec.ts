@@ -85,6 +85,7 @@ test("Phase 3 settings: configure Set/If/HTTP, rename steps, persist, run, and v
   await page
     .getByRole("dialog", { name: "Add step" })
     .getByRole("option", { name: /^Set\b/ })
+    .first()
     .click();
   await expect(page.locator(".react-flow__node")).toHaveCount(2);
 
@@ -136,6 +137,7 @@ test("Phase 3 settings: configure Set/If/HTTP, rename steps, persist, run, and v
   await page
     .getByRole("dialog", { name: "Add step" })
     .getByRole("option", { name: /^Set\b/ })
+    .first()
     .click();
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
 
@@ -154,6 +156,7 @@ test("Phase 3 settings: configure Set/If/HTTP, rename steps, persist, run, and v
   await page
     .getByRole("dialog", { name: "Add step" })
     .getByRole("option", { name: /^Set\b/ })
+    .first()
     .click();
   await expect(page.locator(".react-flow__node")).toHaveCount(5);
 

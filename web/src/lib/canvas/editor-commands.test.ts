@@ -111,28 +111,59 @@ describe("editor-commands", () => {
     ).toEqual({ x: 400, y: 200 + PLACEMENT_COLLISION_Y });
   });
 
-  it("finds auto-connect edge only from selected single-output node with free output, never from If", () => {
+  it("finds auto-connect edge for main and If true/false ports, returning null when all outputs are used", () => {
     const base: WorkflowGraph = {
       nodes: [
         { id: "s1", type: "set", name: "Set", parameters: {}, position: { x: 0, y: 0 } },
         { id: "if1", type: "if", name: "If", parameters: {}, position: { x: 300, y: 0 } },
         { id: "s2", type: "set", name: "Set 2", parameters: {}, position: { x: 600, y: 0 } },
+        { id: "s3", type: "set", name: "Set 3", parameters: {}, position: { x: 600, y: 120 } },
+        { id: "s4", type: "set", name: "Set 4", parameters: {}, position: { x: 600, y: 240 } },
       ],
       edges: [],
     };
 
+    // Single-output step: main free -> main; main used -> null
     expect(findAutoConnectEdge(base, "s1", "s2")).toEqual({
       source: "s1",
       sourceOutput: "main",
       target: "s2",
     });
-
-    const withEdge: WorkflowGraph = {
+    const withMainUsed: WorkflowGraph = {
       ...base,
       edges: [{ source: "s1", sourceOutput: "main", target: "s2" }],
     };
-    expect(findAutoConnectEdge(withEdge, "s1", "if1")).toBeNull();
-    expect(findAutoConnectEdge(base, "if1", "s2")).toBeNull();
+    expect(findAutoConnectEdge(withMainUsed, "s1", "if1")).toBeNull();
+
+    // If: true free -> true
+    expect(findAutoConnectEdge(base, "if1", "s2")).toEqual({
+      source: "if1",
+      sourceOutput: "true",
+      target: "s2",
+    });
+
+    // If: true used -> false
+    const withTrueUsed: WorkflowGraph = {
+      ...base,
+      edges: [{ source: "if1", sourceOutput: "true", target: "s2" }],
+    };
+    expect(findAutoConnectEdge(withTrueUsed, "if1", "s3")).toEqual({
+      source: "if1",
+      sourceOutput: "false",
+      target: "s3",
+    });
+
+    // If: both used -> null
+    const withBothUsed: WorkflowGraph = {
+      ...base,
+      edges: [
+        { source: "if1", sourceOutput: "true", target: "s2" },
+        { source: "if1", sourceOutput: "false", target: "s3" },
+      ],
+    };
+    expect(findAutoConnectEdge(withBothUsed, "if1", "s4")).toBeNull();
+
+    // No selection -> null
     expect(findAutoConnectEdge(base, null, "s2")).toBeNull();
   });
 

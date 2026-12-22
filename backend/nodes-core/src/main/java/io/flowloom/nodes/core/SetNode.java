@@ -2,12 +2,24 @@ package io.flowloom.nodes.core;
 
 import io.flowloom.engine.graph.NodeType;
 import io.flowloom.node.NodeContext;
+import io.flowloom.node.NodeDescriptor;
 import io.flowloom.node.NodeExecutor;
+import io.flowloom.node.NodeGroup;
 import io.flowloom.node.NodeResult;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 public final class SetNode implements NodeExecutor {
+
+  public static final NodeDescriptor DESCRIPTOR =
+      new NodeDescriptor(
+          NodeType.SET,
+          1,
+          "Set",
+          "Set",
+          "Set or add fields on the current item",
+          NodeGroup.ACTIONS,
+          "set");
 
   private static final String INVALID_PARAMETERS = "invalid_parameters";
 

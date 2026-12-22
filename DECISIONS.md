@@ -67,6 +67,8 @@ Gradual expression type checking (`TypeChecker`, `StepOutputTypes`, `EXPRESSION_
 
 Command-pattern canvas undo and redo (200-step page-session history, 1-second settings/rename merging, and autosave integration) is documented in [ADR 0030](docs/adr/0030-undo-redo.md).
 
+Server-driven node descriptors (`NodeDescriptor`, `GET /api/v1/node-types`), `localStorage` step favourites/recent, and `If`-branch Tab auto-connect are documented in [ADR 0031](docs/adr/0031-node-descriptors.md).
+
 ## Design choices (one line each)
 
 - Hexagonal modules (`engine-core`, `expression`, `node-sdk` free of Spring, database and HTTP code), enforced by `HexagonalArchitectureTest`, to keep the engine testable and replaceable. ADR 0001.
@@ -84,6 +86,7 @@ Command-pattern canvas undo and redo (200-step page-session history, 1-second se
 - Webhook tokens are stored as SHA-256 and the address is shown once; `FLOWLOOM_PUBLIC_API_URL` builds the shown address. ADR 0024.
 - Canvas end-to-end tests wait for element positions to settle before dragging (`waitForStableBox`), because the canvas re-fits after panels open.
 - Canvas undo and redo use the command pattern in client page-session memory (200 steps, 1-second merge for same-step settings/rename edits) and save through the existing draft autosave path without backend changes. ADR 0030.
+- The Add Step panel loads step descriptors from `GET /api/v1/node-types` with no local fallback; favourites and the last 5 recent step type names are stored in `localStorage` via `useSyncExternalStore`. ADR 0031.
 
 ### Decisions that deserve an ADR but have none yet
 

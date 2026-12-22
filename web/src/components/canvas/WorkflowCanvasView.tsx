@@ -28,6 +28,7 @@ import {
   type DragEvent,
   type RefObject,
 } from "react";
+import { listNodeTypesAction } from "@/app/w/node-type-actions";
 import { getRunAction, listRunsAction, startRunAction } from "@/app/w/run-actions";
 import { listExpressionFunctionsAction, saveWorkflowDraftAction } from "@/app/w/workflow-actions";
 import { Button } from "@/components/Button";
@@ -42,6 +43,7 @@ import {
   duplicateNodeInGraph,
   edgeIdentityKey,
   findAutoConnectEdge,
+  hasFreeOutput,
   hasTriggerNode,
   snapPositionToGrid,
   type NodeBoxSize,
@@ -57,12 +59,14 @@ import {
   renameStepCommand,
   type EditorCommand,
 } from "@/lib/canvas/history";
-import { graphToFlow, type FlowWorkflowNode } from "@/lib/canvas/graph-to-flow";
+import { graphToFlow, NODE_TYPE_META, type FlowWorkflowNode } from "@/lib/canvas/graph-to-flow";
 import { applyRunToFlow } from "@/lib/canvas/run-to-flow";
+import { recordRecentStep } from "@/lib/canvas/step-preferences";
 import { collectSettingsProblems } from "@/lib/canvas/step-settings";
 import { useDraftAutosave } from "@/lib/canvas/use-draft-autosave";
 import { useEditorHistory } from "@/lib/canvas/use-editor-history";
 import { useRunPolling } from "@/lib/canvas/use-run-polling";
+import type { NodeTypeDescriptor } from "@/lib/node-types";
 import {
   hasManualTrigger as checkHasManualTrigger,
   hasRunnableTrigger as checkHasRunnableTrigger,
@@ -359,6 +363,7 @@ export interface WorkflowCanvasViewProps {
   workspaceSlug: string;
   workflow: WorkflowResponse;
   canRun: boolean;
+  initialNodeTypes?: readonly NodeTypeDescriptor[] | null;
   initialRuns?: RunSummaryResponse[];
   initialRunId?: string | null;
   initialRunDetail?: RunDetailResponse | null;
@@ -369,6 +374,7 @@ export function WorkflowCanvasView({
   workspaceSlug,
   workflow,
   canRun,
+  initialNodeTypes = null,
   initialRuns = [],
   initialRunId = null,
   initialRunDetail = null,
@@ -399,6 +405,31 @@ export function WorkflowCanvasView({
   } | null>(null);
   const [expressionFunctions, setExpressionFunctions] = useState<ExpressionFunctionInfo[]>([]);
   const [sampleRun, setSampleRun] = useState<RunDetailResponse | null>(null);
+  const [nodeTypes, setNodeTypes] = useState<readonly NodeTypeDescriptor[] | null>(
+    initialNodeTypes,
+  );
+  const [loadingNodeTypes, setLoadingNodeTypes] = useState(false);
+  const [canvasNotice, setCanvasNotice] = useState<string | null>(null);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) {
+        clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showCanvasNotice = useCallback((message: string) => {
+    setCanvasNotice(message);
+    if (noticeTimerRef.current !== null) {
+      clearTimeout(noticeTimerRef.current);
+    }
+    noticeTimerRef.current = setTimeout(() => {
+      noticeTimerRef.current = null;
+      setCanvasNotice(null);
+    }, 4000);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -419,6 +450,22 @@ export function WorkflowCanvasView({
   const handleUnauthorized = useCallback(() => {
     router.replace("/auth/clear-session");
   }, [router]);
+
+  const handleRetryLoadNodeTypes = useCallback(async () => {
+    setLoadingNodeTypes(true);
+    try {
+      const result = await listNodeTypesAction();
+      if (!result.ok) {
+        if (result.unauthorized) {
+          handleUnauthorized();
+        }
+        return;
+      }
+      setNodeTypes(result.nodeTypes);
+    } finally {
+      setLoadingNodeTypes(false);
+    }
+  }, [handleUnauthorized]);
 
   const handleDraftSaved = useCallback((saved: WorkflowResponse) => {
     setDraftErrors(saved.errors);
@@ -654,6 +701,9 @@ export function WorkflowCanvasView({
       const currentGraph = draftGraphRef.current;
       const selectedNodes = nodes.filter((n) => n.selected);
       const selectedNodeId = selectedNodes.length === 1 ? (selectedNodes[0]?.id ?? null) : null;
+      const selectedNode = selectedNodeId
+        ? (currentGraph.nodes.find((n) => n.id === selectedNodeId) ?? null)
+        : null;
 
       const basePos =
         explicitPosition ??
@@ -663,7 +713,14 @@ export function WorkflowCanvasView({
           nodeSizes: bridgeRef.current?.getMeasuredSizes(),
         });
 
-      const { graph: withNode, node } = addNodeToGraph(currentGraph, type, basePos);
+      const descriptor = nodeTypes?.find((entry) => entry.type === type);
+      const { graph: withNode, node } = addNodeToGraph(
+        currentGraph,
+        type,
+        basePos,
+        undefined,
+        descriptor?.defaultName,
+      );
       const autoEdge =
         explicitPosition === undefined
           ? findAutoConnectEdge(withNode, selectedNodeId, node.id)
@@ -680,13 +737,25 @@ export function WorkflowCanvasView({
         : new AddNodesCommand([node], "Add step");
 
       execute(command, node.id);
+      recordRecentStep(type);
+
+      if (
+        explicitPosition === undefined &&
+        selectedNode !== null &&
+        !NODE_TYPE_META[type].isTrigger &&
+        autoEdge === null &&
+        !hasFreeOutput(currentGraph, selectedNode.id)
+      ) {
+        showCanvasNotice(`No free output on ${selectedNode.name}`);
+      }
+
       if (explicitPosition === undefined) {
         requestAnimationFrame(() => {
           bridgeRef.current?.panIntoViewIfOffscreen(node.position);
         });
       }
     },
-    [execute, isEditable, nodes, triggerPresent],
+    [execute, isEditable, nodeTypes, nodes, showCanvasNotice, triggerPresent],
   );
 
   const handleDuplicateNode = useCallback(
@@ -897,6 +966,9 @@ export function WorkflowCanvasView({
         return;
       }
       if (event.key === "Delete" || event.key === "Backspace") {
+        if (addStepOpen) {
+          return;
+        }
         const selectedNodeIds = nodes.filter((n) => n.selected).map((n) => n.id);
         const selectedEdgeKeys = edges
           .filter((e) => e.selected)
@@ -922,7 +994,7 @@ export function WorkflowCanvasView({
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [edges, execute, handleRedo, handleUndo, isEditable, nodes]);
+  }, [addStepOpen, edges, execute, handleRedo, handleUndo, isEditable, nodes]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -1127,10 +1199,21 @@ export function WorkflowCanvasView({
               <AddStepPanel
                 open={addStepOpen}
                 hasTrigger={triggerPresent}
+                nodeTypes={nodeTypes}
+                loadingNodeTypes={loadingNodeTypes}
+                onRetryLoad={() => {
+                  void handleRetryLoadNodeTypes();
+                }}
                 onToggle={() => setAddStepOpen((prev) => !prev)}
                 onClose={() => setAddStepOpen(false)}
                 onAddStep={(type) => handleAddStep(type)}
               />
+            ) : null}
+
+            {canvasNotice ? (
+              <div className={styles.canvasNotice} role="status" aria-live="polite">
+                {canvasNotice}
+              </div>
             ) : null}
 
             <CanvasEditorContext.Provider value={editorContextValue}>

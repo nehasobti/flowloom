@@ -5,7 +5,7 @@ import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/Button";
 import { WorkflowCanvasView } from "@/components/canvas/WorkflowCanvasView";
 import { canStartRuns, type RunDetailResponse, type RunSummaryResponse } from "@/lib/run-types";
-import { getRun, getWorkflow, listRuns } from "@/lib/server/backend";
+import { getRun, getWorkflow, listNodeTypes, listRuns } from "@/lib/server/backend";
 import { loadSignedInContext } from "@/lib/server/viewer";
 import { isUuid } from "@/lib/workflow-types";
 import pageStyles from "@/app/page.module.css";
@@ -110,14 +110,16 @@ export default async function WorkflowCanvasPage({
     );
   }
 
-  const [runsResult, initialRunResult] = await Promise.all([
+  const [runsResult, initialRunResult, nodeTypesResult] = await Promise.all([
     listRuns(context.accessToken, workspace.id, workflowId),
     initialRunId ? getRun(context.accessToken, workspace.id, workflowId, initialRunId) : null,
+    listNodeTypes(context.accessToken),
   ]);
 
   if (
     runsResult.kind === "unauthorized" ||
-    (initialRunResult !== null && initialRunResult.kind === "unauthorized")
+    (initialRunResult !== null && initialRunResult.kind === "unauthorized") ||
+    nodeTypesResult.kind === "unauthorized"
   ) {
     redirect("/auth/clear-session");
   }
@@ -125,6 +127,7 @@ export default async function WorkflowCanvasPage({
   const initialRuns: RunSummaryResponse[] = runsResult.kind === "ok" ? runsResult.data : [];
   const initialRunDetail: RunDetailResponse | null =
     initialRunResult && initialRunResult.kind === "ok" ? initialRunResult.data : null;
+  const initialNodeTypes = nodeTypesResult.kind === "ok" ? nodeTypesResult.data : null;
 
   return (
     <AppShell
@@ -139,6 +142,7 @@ export default async function WorkflowCanvasPage({
         workspaceSlug={workspace.slug}
         workflow={workflowResult.data}
         canRun={canStartRuns(workspace.role)}
+        initialNodeTypes={initialNodeTypes}
         initialRuns={initialRuns}
         initialRunId={initialRunId}
         initialRunDetail={initialRunDetail}
