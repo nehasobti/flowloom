@@ -1,3 +1,4 @@
+import type { NodeGroup, NodeTypeDescriptor } from "@/lib/node-types";
 import type {
   NodeExecutionResponse,
   NodeExecutionStatus,
@@ -1563,6 +1564,77 @@ export async function checkWorkflowExpressions(
   }
   if (response.status === 404) {
     return { kind: "notFound" };
+  }
+  return { kind: "unavailable" };
+}
+
+function isNodeGroup(value: unknown): value is NodeGroup {
+  return value === "triggers" || value === "actions";
+}
+
+function parseNodeTypeList(body: unknown): NodeTypeDescriptor[] | null {
+  if (!isRecord(body) || !Array.isArray(body.nodeTypes)) {
+    return null;
+  }
+  const items: NodeTypeDescriptor[] = [];
+  for (const raw of body.nodeTypes) {
+    if (
+      !isRecord(raw) ||
+      !isWorkflowNodeType(raw.type) ||
+      typeof raw.version !== "number" ||
+      typeof raw.label !== "string" ||
+      typeof raw.defaultName !== "string" ||
+      typeof raw.description !== "string" ||
+      !isNodeGroup(raw.group) ||
+      typeof raw.icon !== "string" ||
+      typeof raw.trigger !== "boolean" ||
+      typeof raw.inputs !== "number" ||
+      !Array.isArray(raw.outputs) ||
+      !raw.outputs.every((out) => typeof out === "string")
+    ) {
+      return null;
+    }
+    items.push({
+      type: raw.type,
+      version: raw.version,
+      label: raw.label,
+      defaultName: raw.defaultName,
+      description: raw.description,
+      group: raw.group,
+      icon: raw.icon,
+      trigger: raw.trigger,
+      inputs: raw.inputs,
+      outputs: raw.outputs,
+    });
+  }
+  return items;
+}
+
+export async function listNodeTypes(
+  accessToken: string,
+  fetchImpl: FetchLike = globalThis.fetch,
+  baseUrl: string = getApiBaseUrl(),
+): Promise<BackendResult<NodeTypeDescriptor[]>> {
+  let response: Response;
+  try {
+    response = await fetchImpl(`${baseUrl}/api/v1/node-types`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/json",
+      },
+      cache: "no-store",
+    });
+  } catch {
+    return { kind: "unavailable" };
+  }
+
+  if (response.status === 200) {
+    const parsed = parseNodeTypeList(await readJsonSafely(response));
+    return parsed ? { kind: "ok", data: parsed } : { kind: "unavailable" };
+  }
+  if (response.status === 401) {
+    return { kind: "unauthorized" };
   }
   return { kind: "unavailable" };
 }

@@ -21,58 +21,6 @@ export interface NodeBoxSize {
   height: number;
 }
 
-export interface StepCatalogItem {
-  type: WorkflowNodeType;
-  group: "triggers" | "actions";
-  label: string;
-  defaultName: string;
-  description: string;
-  shortIcon: string;
-}
-
-export const STEP_CATALOG: readonly StepCatalogItem[] = [
-  {
-    type: "manualTrigger",
-    group: "triggers",
-    label: "Manual trigger",
-    defaultName: "Manual trigger",
-    description: "Run this workflow on demand with test data",
-    shortIcon: NODE_TYPE_META.manualTrigger.shortIcon,
-  },
-  {
-    type: "webhookTrigger",
-    group: "triggers",
-    label: "Webhook trigger",
-    defaultName: "Webhook",
-    description: "Start when an external HTTP request arrives",
-    shortIcon: NODE_TYPE_META.webhookTrigger.shortIcon,
-  },
-  {
-    type: "set",
-    group: "actions",
-    label: "Set",
-    defaultName: "Set",
-    description: "Set or add fields on the current item",
-    shortIcon: NODE_TYPE_META.set.shortIcon,
-  },
-  {
-    type: "if",
-    group: "actions",
-    label: "If",
-    defaultName: "If",
-    description: "Branch into true or false paths by a condition",
-    shortIcon: NODE_TYPE_META.if.shortIcon,
-  },
-  {
-    type: "httpRequest",
-    group: "actions",
-    label: "HTTP request",
-    defaultName: "HTTP request",
-    description: "Call an external HTTP endpoint",
-    shortIcon: NODE_TYPE_META.httpRequest.shortIcon,
-  },
-];
-
 export function defaultParametersFor(type: WorkflowNodeType): Record<string, unknown> {
   switch (type) {
     case "manualTrigger":
@@ -89,8 +37,7 @@ export function defaultParametersFor(type: WorkflowNodeType): Record<string, unk
 }
 
 export function defaultNameFor(type: WorkflowNodeType): string {
-  const item = STEP_CATALOG.find((entry) => entry.type === type);
-  return item ? item.defaultName : NODE_TYPE_META[type].typeLabel;
+  return NODE_TYPE_META[type].typeLabel;
 }
 
 export function uniqueNodeName(baseName: string, existingNodes: readonly WorkflowNode[]): string {
@@ -203,6 +150,18 @@ export function computeNewNodePosition(
   return candidate;
 }
 
+export function hasFreeOutput(graph: WorkflowGraph, nodeId: string): boolean {
+  const sourceNode = graph.nodes.find((node) => node.id === nodeId);
+  if (!sourceNode) {
+    return false;
+  }
+  const outputs = NODE_TYPE_META[sourceNode.type].outputs;
+  return outputs.some(
+    (outputPort) =>
+      !graph.edges.some((edge) => edge.source === nodeId && edge.sourceOutput === outputPort),
+  );
+}
+
 export function findAutoConnectEdge(
   graph: WorkflowGraph,
   selectedNodeId: string | null,
@@ -215,23 +174,25 @@ export function findAutoConnectEdge(
   if (!sourceNode) {
     return null;
   }
-  const meta = NODE_TYPE_META[sourceNode.type];
-  if (meta.outputs.length !== 1 || meta.outputs[0] !== "main") {
-    return null;
+  const outputs = NODE_TYPE_META[sourceNode.type].outputs;
+  for (const outputPort of outputs) {
+    const alreadyConnected = graph.edges.some(
+      (edge) => edge.source === selectedNodeId && edge.sourceOutput === outputPort,
+    );
+    if (alreadyConnected) {
+      continue;
+    }
+    const edge: WorkflowEdge = {
+      source: selectedNodeId,
+      sourceOutput: outputPort,
+      target: newNodeId,
+    };
+    const check = canConnect(graph, edge);
+    if (check.valid) {
+      return edge;
+    }
   }
-  const alreadyConnected = graph.edges.some(
-    (edge) => edge.source === selectedNodeId && edge.sourceOutput === "main",
-  );
-  if (alreadyConnected) {
-    return null;
-  }
-  const edge: WorkflowEdge = {
-    source: selectedNodeId,
-    sourceOutput: "main",
-    target: newNodeId,
-  };
-  const check = canConnect(graph, edge);
-  return check.valid ? edge : null;
+  return null;
 }
 
 export function edgeIdentityKey(
@@ -245,11 +206,12 @@ export function addNodeToGraph(
   type: WorkflowNodeType,
   position: WorkflowNodePosition,
   id?: string,
+  defaultName?: string,
 ): { graph: WorkflowGraph; node: WorkflowNode } {
   const node: WorkflowNode = {
     id: id ?? crypto.randomUUID(),
     type,
-    name: uniqueNodeName(defaultNameFor(type), graph.nodes),
+    name: uniqueNodeName(defaultName ?? defaultNameFor(type), graph.nodes),
     parameters: defaultParametersFor(type),
     position: snapPositionToGrid(position),
   };

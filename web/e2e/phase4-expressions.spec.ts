@@ -88,6 +88,7 @@ test("Phase 4 expressions: resolve templates and typed expressions, fail on bad 
   await page
     .getByRole("dialog", { name: "Add step" })
     .getByRole("option", { name: /^Set\b/ })
+    .first()
     .click();
   await expect(page.locator(".react-flow__node")).toHaveCount(2);
 
@@ -118,6 +119,7 @@ test("Phase 4 expressions: resolve templates and typed expressions, fail on bad 
   await page
     .getByRole("dialog", { name: "Add step" })
     .getByRole("option", { name: /^Set\b/ })
+    .first()
     .click();
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
   const bigName = settingsPanel.getByLabel("Name");
@@ -133,6 +135,7 @@ test("Phase 4 expressions: resolve templates and typed expressions, fail on bad 
   await page
     .getByRole("dialog", { name: "Add step" })
     .getByRole("option", { name: /^Set\b/ })
+    .first()
     .click();
   await expect(page.locator(".react-flow__node")).toHaveCount(5);
   const smallName = settingsPanel.getByLabel("Name");

@@ -2,10 +2,22 @@ package io.flowloom.nodes.core;
 
 import io.flowloom.engine.graph.NodeType;
 import io.flowloom.node.NodeContext;
+import io.flowloom.node.NodeDescriptor;
 import io.flowloom.node.NodeExecutor;
+import io.flowloom.node.NodeGroup;
 import io.flowloom.node.NodeResult;
 
 public final class WebhookTriggerNode implements NodeExecutor {
+
+  public static final NodeDescriptor DESCRIPTOR =
+      new NodeDescriptor(
+          NodeType.WEBHOOK_TRIGGER,
+          1,
+          "Webhook trigger",
+          "Webhook",
+          "Start when an external HTTP request arrives",
+          NodeGroup.TRIGGERS,
+          "webhookTrigger");
 
   @Override
   public NodeType type() {

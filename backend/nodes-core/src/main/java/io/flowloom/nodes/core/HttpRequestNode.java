@@ -5,7 +5,9 @@ import io.flowloom.node.HttpRequestData;
 import io.flowloom.node.HttpResponseData;
 import io.flowloom.node.HttpTransportException;
 import io.flowloom.node.NodeContext;
+import io.flowloom.node.NodeDescriptor;
 import io.flowloom.node.NodeExecutor;
+import io.flowloom.node.NodeGroup;
 import io.flowloom.node.NodeResult;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -18,6 +20,16 @@ import java.util.Map;
 import java.util.Set;
 
 public final class HttpRequestNode implements NodeExecutor {
+
+  public static final NodeDescriptor DESCRIPTOR =
+      new NodeDescriptor(
+          NodeType.HTTP_REQUEST,
+          1,
+          "HTTP request",
+          "HTTP request",
+          "Call an external HTTP endpoint",
+          NodeGroup.ACTIONS,
+          "httpRequest");
 
   private static final String INVALID_PARAMETERS = "invalid_parameters";
   private static final Set<String> ALLOWED_METHODS =

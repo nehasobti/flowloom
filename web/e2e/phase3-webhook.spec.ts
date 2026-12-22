@@ -89,6 +89,7 @@ test("Phase 3 webhook: build Webhook -> Set -> If -> (VIP, Standard), test-run f
   await page
     .getByRole("dialog", { name: "Add step" })
     .getByRole("option", { name: /^Set\b/ })
+    .first()
     .click();
   await expect(page.locator(".react-flow__node")).toHaveCount(2);
   await settingsPanel.getByRole("button", { name: "+ Add value" }).click();
@@ -112,6 +113,7 @@ test("Phase 3 webhook: build Webhook -> Set -> If -> (VIP, Standard), test-run f
   await page
     .getByRole("dialog", { name: "Add step" })
     .getByRole("option", { name: /^Set\b/ })
+    .first()
     .click();
   await expect(page.locator(".react-flow__node")).toHaveCount(4);
   const vipName = settingsPanel.getByLabel("Name");
@@ -127,6 +129,7 @@ test("Phase 3 webhook: build Webhook -> Set -> If -> (VIP, Standard), test-run f
   await page
     .getByRole("dialog", { name: "Add step" })
     .getByRole("option", { name: /^Set\b/ })
+    .first()
     .click();
   await expect(page.locator(".react-flow__node")).toHaveCount(5);
   const stdName = settingsPanel.getByLabel("Name");

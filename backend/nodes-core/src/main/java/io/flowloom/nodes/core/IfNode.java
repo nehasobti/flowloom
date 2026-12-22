@@ -2,7 +2,9 @@ package io.flowloom.nodes.core;
 
 import io.flowloom.engine.graph.NodeType;
 import io.flowloom.node.NodeContext;
+import io.flowloom.node.NodeDescriptor;
 import io.flowloom.node.NodeExecutor;
+import io.flowloom.node.NodeGroup;
 import io.flowloom.node.NodeResult;
 import java.math.BigDecimal;
 import java.util.List;
@@ -11,6 +13,16 @@ import java.util.Objects;
 import java.util.Set;
 
 public final class IfNode implements NodeExecutor {
+
+  public static final NodeDescriptor DESCRIPTOR =
+      new NodeDescriptor(
+          NodeType.IF,
+          1,
+          "If",
+          "If",
+          "Branch into true or false paths by a condition",
+          NodeGroup.ACTIONS,
+          "if");
 
   private static final String INVALID_PARAMETERS = "invalid_parameters";
   private static final Set<String> VALID_OPERATORS =

@@ -170,24 +170,26 @@ test("Phase 3 editor: placement, auto-connect, handle-over-edge, no UUIDs, persi
     await expect(page.locator(".react-flow__node")).toHaveCount(3);
     await expect(page.locator(".react-flow__edge")).toHaveCount(2);
 
-    // Add Set 2 while If is selected -> If NEVER auto-connects (still 2 edges)
+    // Add Set 2 while If is selected -> auto-connects If (true) -> Set 2 (3 edges)
     await page.getByRole("button", { name: "Add step" }).click();
     await page
       .getByRole("dialog", { name: "Add step" })
       .getByRole("option", { name: /^Set\b/ })
+      .first()
       .click();
     await expect(page.locator(".react-flow__node")).toHaveCount(4);
-    await expect(page.locator(".react-flow__edge")).toHaveCount(2);
+    await expect(page.locator(".react-flow__edge")).toHaveCount(3);
 
-    // Select If again and add Set 3 -> placed below Set 2 (collision avoidance), still 2 edges
+    // Select If again and add Set 3 -> placed below Set 2 (collision avoidance), auto-connects If (false) -> Set 3 (4 edges)
     await nodeByName(page, "If").click();
     await page.getByRole("button", { name: "Add step" }).click();
     await page
       .getByRole("dialog", { name: "Add step" })
       .getByRole("option", { name: /^Set\b/ })
+      .first()
       .click();
     await expect(page.locator(".react-flow__node")).toHaveCount(5);
-    await expect(page.locator(".react-flow__edge")).toHaveCount(2);
+    await expect(page.locator(".react-flow__edge")).toHaveCount(4);
 
     // Close settings panel so the full canvas is visible, fit view, and verify ZERO overlapping node boxes
     const settingsPanel = page.getByRole("complementary", { name: "Step settings" });
@@ -197,9 +199,19 @@ test("Phase 3 editor: placement, auto-connect, handle-over-edge, no UUIDs, persi
     await page.locator(".react-flow__controls-fitview").click();
     await assertNoOverlappingNodes(page, 5);
 
-    // Wait for autosave to return backend errors (2 unreachable + 4 needing setup = 6 problems)
+    // Disconnect the last edge (If false -> Set 3) so we can verify unreachable-node error and manual handle drag
+    const falseEdge = page.locator(".react-flow__edge-interaction").last();
+    const falseEdgeBox = await waitForStableBox(falseEdge);
+    await page.mouse.click(
+      falseEdgeBox.x + falseEdgeBox.width / 2,
+      falseEdgeBox.y + falseEdgeBox.height / 2,
+    );
+    await page.keyboard.press("Delete");
+    await expect(page.locator(".react-flow__edge")).toHaveCount(3);
+
+    // Wait for autosave to return backend errors (1 unreachable + 4 needing setup = 5 problems)
     // and check problems list & canvas tooltips contain NO UUIDs
-    const problemsChip = page.getByRole("button", { name: "6 problems" });
+    const problemsChip = page.getByRole("button", { name: "5 problems" });
     await expect(problemsChip).toBeVisible({ timeout: 10_000 });
     await problemsChip.click();
     const problemsPopover = page.getByRole("dialog", { name: "Workflow problems" });
@@ -216,16 +228,7 @@ test("Phase 3 editor: placement, auto-connect, handle-over-edge, no UUIDs, persi
       expect(t).not.toMatch(UUID_PATTERN);
     }
 
-    // 4. Connect If true -> Set 2
-    await connectHandles(
-      page,
-      nodeByName(page, "If").locator('.react-flow__handle[data-handleid="true"]'),
-      nodeByName(page, "Set 2").locator('.react-flow__handle[data-handleid="in"]'),
-    );
-    await expect(page.locator(".react-flow__edge")).toHaveCount(3);
-
-    // 5. Handle-under-edge test: select Manual trigger (whose edge passes to Set) while connecting
-    //    If false -> Set 3; handles remain above edges so the drag succeeds
+    // 4. Reconnect If false -> Set 3 while Manual trigger is selected (handle-under-edge check)
     await nodeByName(page, "Manual trigger").click();
     await expect(page.getByRole("complementary", { name: "Step settings" })).toBeVisible();
     await page.locator(".react-flow__controls-fitview").click();
