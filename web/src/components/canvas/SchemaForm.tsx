@@ -2,39 +2,46 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { SuggestionSources } from "@/lib/canvas/expression-suggest";
+import { UNCLOSED_EXPRESSION_ERROR, hasUnclosedExpression } from "@/lib/canvas/expression-text";
 import {
   durationMsToSeconds,
   isFieldVisible,
+  matchesCondition,
   parseDurationSeconds,
   validateParameters,
-  type DurationSchemaField,
-  type JsonSchemaField,
-  type KeyValueSchemaField,
   type ParameterField,
   type ParameterSchema,
   type SelectSchemaField,
 } from "@/lib/canvas/parameter-schema";
 import {
-  UNCLOSED_EXPRESSION_ERROR,
-  containsExpression,
-  hasUnclosedExpression,
-} from "@/lib/canvas/step-settings";
+  formatValueForInput,
+  inferValueKind,
+  isReadOnlyTypedValue,
+  parseTypedValue,
+  type ValueKind,
+} from "@/lib/canvas/typed-value";
 import { useExpressionChecks, type ValidateExpressionsFn } from "@/lib/canvas/use-expression-check";
 import {
   useExpressionPreview,
   type PreviewExpressionsFn,
 } from "@/lib/canvas/use-expression-preview";
 import type { WorkflowGraph } from "@/lib/workflow-types";
-import { ExpressionErrorHint } from "./ExpressionErrorHint";
-import { ExpressionPreview } from "./ExpressionPreview";
-import { ExpressionInput } from "./ExpressionSuggestions";
+import { BooleanFieldWidget } from "./schema-fields/BooleanFieldWidget";
+import { DurationFieldWidget } from "./schema-fields/DurationFieldWidget";
+import { JsonFieldWidget } from "./schema-fields/JsonFieldWidget";
+import { KeyValueFieldWidget, type KeyValueRowState } from "./schema-fields/KeyValueFieldWidget";
+import { SelectFieldWidget } from "./schema-fields/SelectFieldWidget";
+import { TextFieldWidget } from "./schema-fields/TextFieldWidget";
+import {
+  TypedMapFieldWidget,
+  type TypedMapRowError,
+  type TypedMapRowState,
+} from "./schema-fields/TypedMapFieldWidget";
+import {
+  TypedValueFieldWidget,
+  type TypedValueFieldState,
+} from "./schema-fields/TypedValueFieldWidget";
 import styles from "./WorkflowCanvas.module.css";
-
-interface KeyValueRow {
-  rowId: number;
-  key: string;
-  value: string;
-}
 
 export interface SchemaFormProps {
   schema: ParameterSchema;
@@ -53,43 +60,73 @@ export interface SchemaFormProps {
   suggestionSources: SuggestionSources;
 }
 
-function ExpressionBadge() {
-  return (
-    <span className={styles.expressionBadge} aria-label="Uses an expression">
-      fx
-    </span>
-  );
-}
-
-function capitalize(value: string): string {
-  if (value.length === 0) {
-    return value;
-  }
-  return value.charAt(0).toUpperCase() + value.slice(1);
-}
-
 function initialKeyValueRows(
   raw: unknown,
   startId: number,
-): { rows: KeyValueRow[]; nextId: number } {
+): { rows: KeyValueRowState[]; nextId: number } {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     return { rows: [], nextId: startId };
   }
   let nextId = startId;
-  const rows = Object.entries(raw as Record<string, unknown>).map(([key, val]) => ({
-    rowId: nextId++,
-    key,
-    value: val === undefined || val === null ? "" : String(val),
-  }));
+  const rows: KeyValueRowState[] = Object.entries(raw as Record<string, unknown>).map(
+    ([key, val]) => ({
+      rowId: nextId++,
+      key,
+      value: val === undefined || val === null ? "" : String(val),
+      hasOriginal: true,
+      originalValue: val,
+      valueTouched: false,
+    }),
+  );
+  return { rows, nextId };
+}
+
+function initialTypedMapRows(
+  raw: unknown,
+  startId: number,
+  invalidNumberMessage: string,
+): { rows: TypedMapRowState[]; nextId: number } {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return { rows: [], nextId: startId };
+  }
+  let nextId = startId;
+  const rows: TypedMapRowState[] = Object.entries(raw as Record<string, unknown>).map(
+    ([key, val]) => {
+      if (isReadOnlyTypedValue(val)) {
+        return {
+          rowId: nextId++,
+          key,
+          kind: "text",
+          rawValue: "",
+          readOnlyJson: true,
+          hasOriginal: true,
+          originalValue: val,
+          valueTouched: false,
+          lastValidValue: val,
+        };
+      }
+      const kind = inferValueKind(val);
+      const formatted = formatValueForInput(val, kind);
+      const parsed = parseTypedValue(formatted, kind, invalidNumberMessage);
+      return {
+        rowId: nextId++,
+        key,
+        kind,
+        rawValue: formatted,
+        readOnlyJson: false,
+        hasOriginal: true,
+        originalValue: val,
+        valueTouched: false,
+        lastValidValue: parsed.ok ? parsed.value : val,
+      };
+    },
+  );
   return { rows, nextId };
 }
 
 function initialJsonText(raw: unknown): string {
   if (raw === undefined || raw === null) {
     return "";
-  }
-  if (typeof raw === "string") {
-    return raw;
   }
   try {
     return JSON.stringify(raw, null, 2);
@@ -99,22 +136,28 @@ function initialJsonText(raw: unknown): string {
 }
 
 function initialSelectValue(field: SelectSchemaField, raw: unknown): string {
+  if (raw === undefined || raw === null) {
+    if (field.required) {
+      return "";
+    }
+    return field.defaultValue ?? "";
+  }
   if (typeof raw === "string") {
     if (field.caseInsensitive) {
       const normalized = raw.trim().toUpperCase();
-      const match = field.options.find((opt) => opt.toUpperCase() === normalized);
+      const match = field.options.find((opt) => opt.value.toUpperCase() === normalized);
       if (match) {
-        return match;
+        return match.value;
       }
-    } else if (field.options.includes(raw)) {
-      return raw;
+      return "";
     }
+    return field.options.some((opt) => opt.value === raw) ? raw : "";
   }
-  return field.defaultValue ?? field.options[0] ?? "";
+  return "";
 }
 
 function validateKeyValueRows(
-  rows: readonly KeyValueRow[],
+  rows: readonly KeyValueRowState[],
   emptyMessage: string,
   duplicateMessage: string,
   allowExpressions: boolean,
@@ -139,29 +182,40 @@ function validateKeyValueRows(
 interface FormDraftState {
   textValues: Record<string, string>;
   selectValues: Record<string, string>;
-  kvRows: Record<string, KeyValueRow[]>;
+  kvRows: Record<string, KeyValueRowState[]>;
   jsonTexts: Record<string, string>;
+  jsonTouched: Record<string, boolean>;
   durationTexts: Record<string, string>;
   booleanValues: Record<string, boolean>;
+  typedMapRows: Record<string, TypedMapRowState[]>;
+  typedValues: Record<string, TypedValueFieldState>;
 }
 
 function buildInitialState(
   schema: ParameterSchema,
   parameters: Record<string, unknown>,
+  fieldsByKey: ReadonlyMap<string, ParameterField>,
 ): {
   state: FormDraftState;
   nextRowId: number;
   lastValidJson: Record<string, unknown>;
+  initialOriginalJson: Record<string, unknown>;
   lastValidDuration: Record<string, number | undefined>;
+  lastValidTypedValue: Record<string, unknown>;
 } {
   const textValues: Record<string, string> = {};
   const selectValues: Record<string, string> = {};
-  const kvRows: Record<string, KeyValueRow[]> = {};
+  const kvRows: Record<string, KeyValueRowState[]> = {};
   const jsonTexts: Record<string, string> = {};
+  const jsonTouched: Record<string, boolean> = {};
   const durationTexts: Record<string, string> = {};
   const booleanValues: Record<string, boolean> = {};
+  const typedMapRows: Record<string, TypedMapRowState[]> = {};
+  const typedValues: Record<string, TypedValueFieldState> = {};
   const lastValidJson: Record<string, unknown> = {};
+  const initialOriginalJson: Record<string, unknown> = {};
   const lastValidDuration: Record<string, number | undefined> = {};
+  const lastValidTypedValue: Record<string, unknown> = {};
   let nextRowId = 1;
 
   for (const field of schema.fields) {
@@ -181,8 +235,10 @@ function buildInitialState(
       }
       case "json":
         jsonTexts[field.key] = initialJsonText(raw);
+        jsonTouched[field.key] = false;
         if (field.key in parameters) {
           lastValidJson[field.key] = raw;
+          initialOriginalJson[field.key] = raw;
         }
         break;
       case "duration":
@@ -198,14 +254,51 @@ function buildInitialState(
       case "boolean":
         booleanValues[field.key] = typeof raw === "boolean" ? raw : field.defaultValue;
         break;
+      case "typedMap": {
+        const init = initialTypedMapRows(raw, nextRowId, field.invalidNumberMessage);
+        typedMapRows[field.key] = init.rows;
+        nextRowId = init.nextId;
+        break;
+      }
+      case "typedValue": {
+        const mustBeNumber =
+          field.numberWhen !== null && matchesCondition(field.numberWhen, parameters, fieldsByKey);
+        const readOnlyJson = !mustBeNumber && isReadOnlyTypedValue(raw);
+        const kind: ValueKind = mustBeNumber ? "number" : inferValueKind(raw);
+        const rawValue = readOnlyJson ? "" : formatValueForInput(raw, kind);
+        typedValues[field.key] = {
+          kind,
+          rawValue,
+          readOnlyJson,
+          hasOriginal: field.key in parameters,
+          originalValue: raw,
+          valueTouched: false,
+        };
+        if (field.key in parameters) {
+          lastValidTypedValue[field.key] = raw;
+        }
+        break;
+      }
     }
   }
 
   return {
-    state: { textValues, selectValues, kvRows, jsonTexts, durationTexts, booleanValues },
+    state: {
+      textValues,
+      selectValues,
+      kvRows,
+      jsonTexts,
+      jsonTouched,
+      durationTexts,
+      booleanValues,
+      typedMapRows,
+      typedValues,
+    },
     nextRowId,
     lastValidJson,
+    initialOriginalJson,
     lastValidDuration,
+    lastValidTypedValue,
   };
 }
 
@@ -226,18 +319,6 @@ export function SchemaForm({
   suggestionSources,
 }: SchemaFormProps) {
   const baseId = useId();
-  const initial = useMemo(() => buildInitialState(schema, parameters), [parameters, schema]);
-
-  const [formState, setFormState] = useState<FormDraftState>(() => initial.state);
-  const [nextRowId, setNextRowId] = useState<number>(() => initial.nextRowId);
-  const [jsonErrors, setJsonErrors] = useState<Record<string, string | null>>({});
-  const [durationErrors, setDurationErrors] = useState<Record<string, string | null>>({});
-
-  const lastValidJsonRef = useRef<Record<string, unknown>>(initial.lastValidJson);
-  const lastValidDurationRef = useRef<Record<string, number | undefined>>(
-    initial.lastValidDuration,
-  );
-
   const fieldsByKey = useMemo(() => {
     const map = new Map<string, ParameterField>();
     for (const field of schema.fields) {
@@ -246,13 +327,34 @@ export function SchemaForm({
     return map;
   }, [schema.fields]);
 
+  const initial = useMemo(
+    () => buildInitialState(schema, parameters, fieldsByKey),
+    [fieldsByKey, parameters, schema],
+  );
+
+  const [formState, setFormState] = useState<FormDraftState>(() => initial.state);
+  const [nextRowId, setNextRowId] = useState<number>(() => initial.nextRowId);
+  const [jsonErrors, setJsonErrors] = useState<Record<string, string | null>>({});
+  const [durationErrors, setDurationErrors] = useState<Record<string, string | null>>({});
+
+  const lastValidJsonRef = useRef<Record<string, unknown>>(initial.lastValidJson);
+  const initialOriginalJsonRef = useRef<Record<string, unknown>>(initial.initialOriginalJson);
+  const lastValidDurationRef = useRef<Record<string, number | undefined>>(
+    initial.lastValidDuration,
+  );
+  const lastValidTypedValueRef = useRef<Record<string, unknown>>(initial.lastValidTypedValue);
+
   const effectiveVisibilityParams = useMemo(() => {
     const merged: Record<string, unknown> = { ...parameters };
     for (const [k, v] of Object.entries(formState.selectValues)) {
-      merged[k] = v;
+      if (v !== "") {
+        merged[k] = v;
+      }
     }
     for (const [k, v] of Object.entries(formState.textValues)) {
-      merged[k] = v;
+      if (k in parameters || v !== "") {
+        merged[k] = v;
+      }
     }
     return merged;
   }, [formState.selectValues, formState.textValues, parameters]);
@@ -273,6 +375,61 @@ export function SchemaForm({
     return errors;
   }, [formState.kvRows, schema.fields]);
 
+  const typedMapRowErrors = useMemo(() => {
+    const mapByField = new Map<string, Map<number, TypedMapRowError>>();
+    for (const field of schema.fields) {
+      if (field.kind !== "typedMap") {
+        continue;
+      }
+      const rows = formState.typedMapRows[field.key] ?? [];
+      const rowMap = new Map<number, TypedMapRowError>();
+      const seen = new Set<string>();
+      for (const row of rows) {
+        const entry: TypedMapRowError = {};
+        const trimmedKey = row.key.trim();
+        if (trimmedKey.length === 0) {
+          entry.key = field.rowEmptyKeyMessage;
+        } else if (seen.has(trimmedKey)) {
+          entry.key = field.rowDuplicateKeyMessage;
+        } else {
+          seen.add(trimmedKey);
+        }
+        if (!row.readOnlyJson) {
+          const parsed = parseTypedValue(row.rawValue, row.kind, field.invalidNumberMessage);
+          if (!parsed.ok) {
+            entry.value = parsed.error;
+          }
+        }
+        if (entry.key || entry.value) {
+          rowMap.set(row.rowId, entry);
+        }
+      }
+      mapByField.set(field.key, rowMap);
+    }
+    return mapByField;
+  }, [formState.typedMapRows, schema.fields]);
+
+  const typedValueErrors = useMemo(() => {
+    const errors: Record<string, string | null> = {};
+    for (const field of schema.fields) {
+      if (field.kind !== "typedValue") {
+        continue;
+      }
+      if (!isFieldVisible(field, effectiveVisibilityParams, fieldsByKey)) {
+        errors[field.key] = null;
+        continue;
+      }
+      const tvState = formState.typedValues[field.key];
+      if (!tvState || tvState.readOnlyJson) {
+        errors[field.key] = null;
+        continue;
+      }
+      const parsed = parseTypedValue(tvState.rawValue, tvState.kind, field.invalidNumberMessage);
+      errors[field.key] = parsed.ok ? null : parsed.error;
+    }
+    return errors;
+  }, [effectiveVisibilityParams, fieldsByKey, formState.typedValues, schema.fields]);
+
   const expressionEntries = useMemo(() => {
     const entries: Array<{ id: string; text: string }> = [];
     for (const field of schema.fields) {
@@ -290,6 +447,17 @@ export function SchemaForm({
         }
       } else if (field.kind === "json") {
         entries.push({ id: field.key, text: formState.jsonTexts[field.key] ?? "" });
+      } else if (field.kind === "typedMap") {
+        for (const row of formState.typedMapRows[field.key] ?? []) {
+          if (!row.readOnlyJson && row.kind !== "boolean") {
+            entries.push({ id: `${field.key}:${row.rowId}`, text: row.rawValue });
+          }
+        }
+      } else if (field.kind === "typedValue") {
+        const tvState = formState.typedValues[field.key];
+        if (tvState && !tvState.readOnlyJson && tvState.kind !== "boolean") {
+          entries.push({ id: field.key, text: tvState.rawValue });
+        }
       }
     }
     return entries;
@@ -299,6 +467,8 @@ export function SchemaForm({
     formState.jsonTexts,
     formState.kvRows,
     formState.textValues,
+    formState.typedMapRows,
+    formState.typedValues,
     schema.fields,
   ]);
 
@@ -328,9 +498,33 @@ export function SchemaForm({
       if (field.kind === "duration" && durationErrors[field.key]) {
         return durationErrors[field.key]!;
       }
+      if (field.kind === "typedMap") {
+        const rowMap = typedMapRowErrors.get(field.key);
+        if (rowMap) {
+          for (const entry of rowMap.values()) {
+            if (entry.key) {
+              return entry.key;
+            }
+            if (entry.value) {
+              return entry.value;
+            }
+          }
+        }
+      }
+      if (field.kind === "typedValue" && typedValueErrors[field.key]) {
+        return typedValueErrors[field.key]!;
+      }
     }
     return firstExprError;
-  }, [durationErrors, firstExprError, jsonErrors, kvRowErrors, schema.fields]);
+  }, [
+    durationErrors,
+    firstExprError,
+    jsonErrors,
+    kvRowErrors,
+    schema.fields,
+    typedMapRowErrors,
+    typedValueErrors,
+  ]);
 
   useEffect(() => {
     onLocalErrorChange(firstLocalError);
@@ -340,15 +534,34 @@ export function SchemaForm({
 
   const previewEntries = useMemo(
     () =>
-      expressionEntries.map((entry) => ({
-        id: entry.id,
-        text: entry.text,
-        blocked:
+      expressionEntries.map((entry) => {
+        let localBlocked =
           expressionErrors.has(entry.id) ||
           Boolean(paramErrors[entry.id]) ||
-          Boolean(jsonErrors[entry.id]),
-      })),
-    [expressionEntries, expressionErrors, jsonErrors, paramErrors],
+          Boolean(jsonErrors[entry.id]) ||
+          Boolean(typedValueErrors[entry.id]);
+        if (!localBlocked && entry.id.includes(":")) {
+          const [fieldKey, rawRowId] = entry.id.split(":");
+          const rowId = Number(rawRowId);
+          const tmErr = typedMapRowErrors.get(fieldKey!)?.get(rowId);
+          if (tmErr?.value) {
+            localBlocked = true;
+          }
+        }
+        return {
+          id: entry.id,
+          text: entry.text,
+          blocked: localBlocked,
+        };
+      }),
+    [
+      expressionEntries,
+      expressionErrors,
+      jsonErrors,
+      paramErrors,
+      typedMapRowErrors,
+      typedValueErrors,
+    ],
   );
 
   const previews = useExpressionPreview(previewEntries, {
@@ -360,16 +573,25 @@ export function SchemaForm({
     preview: previewExpressions,
   });
 
-  const commit = (next: FormDraftState) => {
-    // Preserve any unknown extra keys already stored in parameters.
+  const commit = (
+    next: FormDraftState,
+    touchedFieldKey: string,
+    forceWriteKeys?: ReadonlySet<string>,
+  ) => {
+    // Preserve any unknown extra keys AND every untouched field already stored in parameters.
     const nextParams: Record<string, unknown> = { ...parameters };
     const nextJsonErrors: Record<string, string | null> = { ...jsonErrors };
     const nextDurationErrors: Record<string, string | null> = { ...durationErrors };
+    const updatedTypedMapRows: Record<string, TypedMapRowState[]> = { ...next.typedMapRows };
+    const updatedTypedValues: Record<string, TypedValueFieldState> = { ...next.typedValues };
 
-    // First write controlling fields (select / text / boolean) so visibleWhen uses the latest state.
+    // First write the touched controlling field (select / text / boolean) only.
     for (const field of schema.fields) {
+      if (touchedFieldKey !== field.key) {
+        continue;
+      }
       if (field.kind === "select") {
-        nextParams[field.key] = next.selectValues[field.key] ?? field.defaultValue ?? "";
+        nextParams[field.key] = next.selectValues[field.key] ?? "";
       } else if (field.kind === "text") {
         nextParams[field.key] = next.textValues[field.key] ?? "";
       } else if (field.kind === "boolean") {
@@ -378,14 +600,29 @@ export function SchemaForm({
     }
 
     for (const field of schema.fields) {
-      const visible = isFieldVisible(field, nextParams, fieldsByKey);
+      const wasVisible = isFieldVisible(field, effectiveVisibilityParams, fieldsByKey);
+      const isVisibleNow = isFieldVisible(field, nextParams, fieldsByKey);
+      const becameVisible = !wasVisible && isVisibleNow;
+      const isTouched = touchedFieldKey === field.key || Boolean(forceWriteKeys?.has(field.key));
+
+      if (!isVisibleNow) {
+        if (wasVisible) {
+          delete nextParams[field.key];
+          if (field.kind === "json") {
+            nextJsonErrors[field.key] = null;
+          } else if (field.kind === "duration") {
+            nextDurationErrors[field.key] = null;
+          }
+        }
+        continue;
+      }
+
+      if (!isTouched && !becameVisible) {
+        continue;
+      }
 
       if (field.kind === "keyValue") {
-        if (!visible) {
-          delete nextParams[field.key];
-          continue;
-        }
-        const map: Record<string, string> = {};
+        const map: Record<string, unknown> = {};
         const seen = new Set<string>();
         for (const row of next.kvRows[field.key] ?? []) {
           const trimmedKey = row.key.trim();
@@ -393,7 +630,7 @@ export function SchemaForm({
             continue;
           }
           seen.add(trimmedKey);
-          map[trimmedKey] = row.value;
+          map[trimmedKey] = !row.valueTouched && row.hasOriginal ? row.originalValue : row.value;
         }
         if (Object.keys(map).length > 0) {
           nextParams[field.key] = map;
@@ -401,8 +638,12 @@ export function SchemaForm({
           delete nextParams[field.key];
         }
       } else if (field.kind === "json") {
-        if (!visible) {
-          delete nextParams[field.key];
+        if (becameVisible && !next.jsonTouched[field.key]) {
+          if (field.key in initialOriginalJsonRef.current) {
+            nextParams[field.key] = initialOriginalJsonRef.current[field.key];
+          } else {
+            delete nextParams[field.key];
+          }
           nextJsonErrors[field.key] = null;
           continue;
         }
@@ -435,11 +676,6 @@ export function SchemaForm({
           }
         }
       } else if (field.kind === "duration") {
-        if (!visible) {
-          delete nextParams[field.key];
-          nextDurationErrors[field.key] = null;
-          continue;
-        }
         const parsed = parseDurationSeconds(next.durationTexts[field.key] ?? "", field);
         if (parsed.ok) {
           lastValidDurationRef.current[field.key] = parsed.ms;
@@ -454,9 +690,59 @@ export function SchemaForm({
             delete nextParams[field.key];
           }
         }
+      } else if (field.kind === "typedMap") {
+        const valuesMap: Record<string, unknown> = {};
+        const seenKeys = new Set<string>();
+        const rows = next.typedMapRows[field.key] ?? [];
+        updatedTypedMapRows[field.key] = rows.map((row) => {
+          const trimmedKey = row.key.trim();
+          if (trimmedKey.length === 0 || seenKeys.has(trimmedKey)) {
+            return row;
+          }
+          seenKeys.add(trimmedKey);
+          if (row.readOnlyJson || (!row.valueTouched && row.hasOriginal)) {
+            valuesMap[trimmedKey] = row.originalValue;
+            return row;
+          }
+          const parsed = parseTypedValue(row.rawValue, row.kind, field.invalidNumberMessage);
+          if (parsed.ok) {
+            valuesMap[trimmedKey] = parsed.value;
+            return { ...row, lastValidValue: parsed.value };
+          }
+          if (row.lastValidValue !== undefined) {
+            valuesMap[trimmedKey] = row.lastValidValue;
+          }
+          return row;
+        });
+        nextParams[field.key] = valuesMap;
+      } else if (field.kind === "typedValue") {
+        const tvState = updatedTypedValues[field.key];
+        if (!tvState) {
+          continue;
+        }
+        if (tvState.readOnlyJson || (!tvState.valueTouched && tvState.hasOriginal)) {
+          if (tvState.hasOriginal) {
+            nextParams[field.key] = tvState.originalValue;
+          }
+          continue;
+        }
+        const parsed = parseTypedValue(tvState.rawValue, tvState.kind, field.invalidNumberMessage);
+        if (parsed.ok) {
+          lastValidTypedValueRef.current[field.key] = parsed.value;
+          nextParams[field.key] = parsed.value;
+        } else if (field.key in lastValidTypedValueRef.current) {
+          nextParams[field.key] = lastValidTypedValueRef.current[field.key];
+        } else {
+          delete nextParams[field.key];
+        }
       }
     }
 
+    setFormState({
+      ...next,
+      typedMapRows: updatedTypedMapRows,
+      typedValues: updatedTypedValues,
+    });
     setJsonErrors(nextJsonErrors);
     setDurationErrors(nextDurationErrors);
     onUpdateParameters(nodeId, nextParams);
@@ -468,8 +754,6 @@ export function SchemaForm({
 
   return (
     <div className={styles.settingsFields}>
-      {schema.note ? <p className={styles.settingsInfoText}>{schema.note}</p> : null}
-
       {schema.fields.map((field) => {
         if (!isFieldVisible(field, effectiveVisibilityParams, fieldsByKey)) {
           return null;
@@ -477,375 +761,349 @@ export function SchemaForm({
         const fieldId = `${baseId}-${field.key}`;
 
         if (field.kind === "select") {
-          const val = formState.selectValues[field.key] ?? field.defaultValue ?? "";
           return (
-            <div key={field.key} className={styles.settingsFieldGroup}>
-              <label htmlFor={fieldId} className={styles.settingsLabel}>
-                {field.label}
-              </label>
-              <select
-                id={fieldId}
-                className={styles.settingsSelect}
-                value={val}
-                disabled={!editable}
-                onChange={(event) => {
-                  const nextState: FormDraftState = {
-                    ...formState,
-                    selectValues: { ...formState.selectValues, [field.key]: event.target.value },
-                  };
-                  setFormState(nextState);
-                  commit(nextState);
-                }}
-              >
-                {field.options.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
-              {paramErrors[field.key] ? (
-                <p className={styles.settingsFieldError} role="alert">
-                  {paramErrors[field.key]}
-                </p>
-              ) : null}
-            </div>
+            <SelectFieldWidget
+              key={field.key}
+              field={field}
+              fieldId={fieldId}
+              value={formState.selectValues[field.key] ?? field.defaultValue ?? ""}
+              editable={editable}
+              error={paramErrors[field.key] ?? null}
+              onChange={(nextVal) => {
+                const nextSelectValues = { ...formState.selectValues, [field.key]: nextVal };
+                const nextVisibilityParams: Record<string, unknown> = {
+                  ...effectiveVisibilityParams,
+                  [field.key]: nextVal,
+                };
+                // If any typedValue field has numberWhen referencing this select and now matches,
+                // switch its kind to "number".
+                const nextTypedValues = { ...formState.typedValues };
+                const forcedKeys = new Set<string>();
+                for (const other of schema.fields) {
+                  if (
+                    other.kind === "typedValue" &&
+                    other.numberWhen?.field === field.key &&
+                    matchesCondition(other.numberWhen, nextVisibilityParams, fieldsByKey)
+                  ) {
+                    const prevTv = nextTypedValues[other.key];
+                    if (prevTv && (prevTv.kind !== "number" || prevTv.readOnlyJson)) {
+                      nextTypedValues[other.key] = {
+                        ...prevTv,
+                        kind: "number",
+                        readOnlyJson: false,
+                        valueTouched: true,
+                      };
+                      forcedKeys.add(other.key);
+                    }
+                  }
+                }
+                commit(
+                  { ...formState, selectValues: nextSelectValues, typedValues: nextTypedValues },
+                  field.key,
+                  forcedKeys,
+                );
+              }}
+            />
           );
         }
 
         if (field.kind === "text") {
-          const val = formState.textValues[field.key] ?? "";
-          const fieldErr = paramErrors[field.key] ?? null;
-          const exprErr = field.expressions ? (expressionErrors.get(field.key) ?? null) : null;
-          const showExprHint = Boolean(exprErr && !fieldErr);
-          const exprHintId = `${fieldId}-expr-err`;
-
-          const handleTextChange = (nextVal: string) => {
-            const nextState: FormDraftState = {
-              ...formState,
-              textValues: { ...formState.textValues, [field.key]: nextVal },
-            };
-            setFormState(nextState);
-            commit(nextState);
-          };
-
           return (
-            <div key={field.key} className={styles.settingsFieldGroup}>
-              <div className={styles.settingsLabelRow}>
-                <label htmlFor={fieldId} className={styles.settingsLabel}>
-                  {field.label}
-                </label>
-                {field.expressions && containsExpression(val) ? <ExpressionBadge /> : null}
-              </div>
-              {field.expressions ? (
-                <ExpressionInput
-                  id={fieldId}
-                  className={styles.settingsInput}
-                  placeholder={field.placeholder ?? undefined}
-                  aria-invalid={Boolean(fieldErr || exprErr) || undefined}
-                  aria-describedby={showExprHint ? exprHintId : undefined}
-                  value={val}
-                  disabled={!editable}
-                  sources={suggestionSources}
-                  onChange={handleTextChange}
-                />
-              ) : (
-                <input
-                  id={fieldId}
-                  type="text"
-                  className={styles.settingsInput}
-                  placeholder={field.placeholder ?? undefined}
-                  aria-invalid={Boolean(fieldErr) || undefined}
-                  value={val}
-                  disabled={!editable}
-                  onChange={(event) => handleTextChange(event.target.value)}
-                />
-              )}
-              {fieldErr ? (
-                <p className={styles.settingsFieldError} role="alert">
-                  {fieldErr}
-                </p>
-              ) : null}
-              {showExprHint && exprErr ? (
-                <ExpressionErrorHint id={exprHintId} text={val} error={exprErr} />
-              ) : null}
-              {field.expressions && !showExprHint && !fieldErr ? (
-                <ExpressionPreview state={previews.get(field.key)} fieldPath={field.key} />
-              ) : null}
-            </div>
+            <TextFieldWidget
+              key={field.key}
+              field={field}
+              fieldId={fieldId}
+              value={formState.textValues[field.key] ?? ""}
+              editable={editable}
+              error={paramErrors[field.key] ?? null}
+              exprError={field.expressions ? (expressionErrors.get(field.key) ?? null) : null}
+              previewState={previews.get(field.key)}
+              suggestionSources={suggestionSources}
+              onChange={(nextVal) => {
+                commit(
+                  {
+                    ...formState,
+                    textValues: { ...formState.textValues, [field.key]: nextVal },
+                  },
+                  field.key,
+                );
+              }}
+            />
           );
         }
 
         if (field.kind === "keyValue") {
-          const kvField: KeyValueSchemaField = field;
-          const rows = formState.kvRows[kvField.key] ?? [];
-          const rowErr = kvRowErrors[kvField.key] ?? null;
-          const rowPrefix = capitalize(kvField.rowLabel);
-
-          const updateRows = (updated: KeyValueRow[]) => {
-            const nextState: FormDraftState = {
-              ...formState,
-              kvRows: { ...formState.kvRows, [kvField.key]: updated },
-            };
-            setFormState(nextState);
-            commit(nextState);
+          const rows = formState.kvRows[field.key] ?? [];
+          const updateKvRows = (updated: KeyValueRowState[]) => {
+            commit(
+              { ...formState, kvRows: { ...formState.kvRows, [field.key]: updated } },
+              field.key,
+            );
           };
-
           return (
-            <div key={kvField.key} className={styles.settingsFieldGroup}>
-              <div className={styles.settingsSubHeader}>
-                <span className={styles.settingsLabelRow}>
-                  <span className={styles.settingsLabel}>{kvField.label}</span>
-                  {kvField.expressions && rows.some((r) => containsExpression(r.value)) ? (
-                    <ExpressionBadge />
-                  ) : null}
-                </span>
-                {editable ? (
-                  <button
-                    type="button"
-                    className={styles.settingsAddRowButton}
-                    onClick={() => {
-                      const updated = [...rows, { rowId: nextRowId, key: "", value: "" }];
-                      setNextRowId((n) => n + 1);
-                      updateRows(updated);
-                    }}
-                  >
-                    {kvField.addButtonLabel}
-                  </button>
-                ) : null}
-              </div>
-              {rows.map((row, idx) => {
-                const entryId = `${kvField.key}:${row.rowId}`;
-                const exprErr = kvField.expressions
-                  ? (expressionErrors.get(entryId) ?? null)
-                  : null;
-                const hintId = `${fieldId}-r-${row.rowId}`;
-                return (
-                  <div key={row.rowId} className={styles.settingsFieldGroup}>
-                    <div className={styles.settingsKvRow}>
-                      <input
-                        type="text"
-                        className={styles.settingsInput}
-                        placeholder="Name"
-                        aria-label={`${rowPrefix} ${idx + 1} name`}
-                        value={row.key}
-                        disabled={!editable}
-                        onChange={(event) => {
-                          const updated = rows.map((r) =>
-                            r.rowId === row.rowId ? { ...r, key: event.target.value } : r,
-                          );
-                          updateRows(updated);
-                        }}
-                      />
-                      {kvField.expressions ? (
-                        <ExpressionInput
-                          className={styles.settingsInput}
-                          placeholder="Value"
-                          aria-label={`${rowPrefix} ${idx + 1} value`}
-                          aria-invalid={Boolean(exprErr) || undefined}
-                          aria-describedby={exprErr ? hintId : undefined}
-                          value={row.value}
-                          disabled={!editable}
-                          sources={suggestionSources}
-                          onChange={(nextVal) => {
-                            const updated = rows.map((r) =>
-                              r.rowId === row.rowId ? { ...r, value: nextVal } : r,
-                            );
-                            updateRows(updated);
-                          }}
-                        />
-                      ) : (
-                        <input
-                          type="text"
-                          className={styles.settingsInput}
-                          placeholder="Value"
-                          aria-label={`${rowPrefix} ${idx + 1} value`}
-                          value={row.value}
-                          disabled={!editable}
-                          onChange={(event) => {
-                            const updated = rows.map((r) =>
-                              r.rowId === row.rowId ? { ...r, value: event.target.value } : r,
-                            );
-                            updateRows(updated);
-                          }}
-                        />
-                      )}
-                      {editable ? (
-                        <button
-                          type="button"
-                          className={styles.settingsRemoveButton}
-                          aria-label={`Remove ${kvField.rowLabel} ${idx + 1}`}
-                          title="Remove"
-                          onClick={() => {
-                            const updated = rows.filter((r) => r.rowId !== row.rowId);
-                            updateRows(updated);
-                          }}
-                        >
-                          ✕
-                        </button>
-                      ) : null}
-                    </div>
-                    {kvField.expressions && exprErr ? (
-                      <ExpressionErrorHint id={hintId} text={row.value} error={exprErr} />
-                    ) : kvField.expressions ? (
-                      <ExpressionPreview
-                        state={previews.get(entryId)}
-                        fieldPath={row.key.trim() ? `${kvField.key}.${row.key.trim()}` : undefined}
-                      />
-                    ) : null}
-                  </div>
+            <KeyValueFieldWidget
+              key={field.key}
+              field={field}
+              fieldId={fieldId}
+              rows={rows}
+              editable={editable}
+              error={kvRowErrors[field.key] ?? paramErrors[field.key] ?? null}
+              expressionErrors={expressionErrors}
+              previews={previews}
+              suggestionSources={suggestionSources}
+              onAddRow={() => {
+                const updated: KeyValueRowState[] = [
+                  ...rows,
+                  {
+                    rowId: nextRowId,
+                    key: "",
+                    value: "",
+                    hasOriginal: false,
+                    valueTouched: true,
+                  },
+                ];
+                setNextRowId((n) => n + 1);
+                updateKvRows(updated);
+              }}
+              onUpdateRowKey={(rowId, nextKey) => {
+                updateKvRows(rows.map((r) => (r.rowId === rowId ? { ...r, key: nextKey } : r)));
+              }}
+              onUpdateRowValue={(rowId, nextVal) => {
+                updateKvRows(
+                  rows.map((r) =>
+                    r.rowId === rowId ? { ...r, value: nextVal, valueTouched: true } : r,
+                  ),
                 );
-              })}
-              {(rowErr ?? paramErrors[kvField.key]) ? (
-                <p className={styles.settingsFieldError} role="alert">
-                  {rowErr ?? paramErrors[kvField.key]}
-                </p>
-              ) : null}
-            </div>
+              }}
+              onRemoveRow={(rowId) => {
+                updateKvRows(rows.filter((r) => r.rowId !== rowId));
+              }}
+            />
           );
         }
 
         if (field.kind === "json") {
-          const jsonField: JsonSchemaField = field;
-          const rawText = formState.jsonTexts[jsonField.key] ?? "";
-          const fieldErr = jsonErrors[jsonField.key] ?? paramErrors[jsonField.key] ?? null;
-          const exprErr = jsonField.expressions
-            ? (expressionErrors.get(jsonField.key) ?? null)
-            : null;
-          const showExprHint = Boolean(exprErr && !fieldErr);
-          const exprHintId = `${fieldId}-expr-err`;
-
-          const handleJsonChange = (nextText: string) => {
-            const nextState: FormDraftState = {
-              ...formState,
-              jsonTexts: { ...formState.jsonTexts, [jsonField.key]: nextText },
-            };
-            setFormState(nextState);
-            commit(nextState);
-          };
-
           return (
-            <div key={jsonField.key} className={styles.settingsFieldGroup}>
-              <div className={styles.settingsLabelRow}>
-                <label htmlFor={fieldId} className={styles.settingsLabel}>
-                  {jsonField.label}
-                </label>
-                {jsonField.expressions && containsExpression(rawText) ? <ExpressionBadge /> : null}
-              </div>
-              {jsonField.expressions ? (
-                <ExpressionInput
-                  id={fieldId}
-                  className={styles.settingsTextarea}
-                  multiline={true}
-                  rows={4}
-                  spellCheck={false}
-                  placeholder={jsonField.placeholder ?? undefined}
-                  aria-invalid={Boolean(fieldErr || exprErr) || undefined}
-                  aria-describedby={showExprHint ? exprHintId : undefined}
-                  value={rawText}
-                  disabled={!editable}
-                  sources={suggestionSources}
-                  onChange={handleJsonChange}
-                />
-              ) : (
-                <textarea
-                  id={fieldId}
-                  className={styles.settingsTextarea}
-                  rows={4}
-                  spellCheck={false}
-                  placeholder={jsonField.placeholder ?? undefined}
-                  aria-invalid={Boolean(fieldErr) || undefined}
-                  value={rawText}
-                  disabled={!editable}
-                  onChange={(event) => handleJsonChange(event.target.value)}
-                />
-              )}
-              {fieldErr ? (
-                <p className={styles.settingsFieldError} role="alert">
-                  {fieldErr}
-                </p>
-              ) : null}
-              {showExprHint && exprErr ? (
-                <ExpressionErrorHint id={exprHintId} text={rawText} error={exprErr} />
-              ) : null}
-              {jsonField.expressions && !showExprHint && !fieldErr ? (
-                <ExpressionPreview state={previews.get(jsonField.key)} fieldPath={jsonField.key} />
-              ) : null}
-            </div>
+            <JsonFieldWidget
+              key={field.key}
+              field={field}
+              fieldId={fieldId}
+              value={formState.jsonTexts[field.key] ?? ""}
+              editable={editable}
+              error={jsonErrors[field.key] ?? paramErrors[field.key] ?? null}
+              exprError={field.expressions ? (expressionErrors.get(field.key) ?? null) : null}
+              previewState={previews.get(field.key)}
+              suggestionSources={suggestionSources}
+              onChange={(nextText) => {
+                commit(
+                  {
+                    ...formState,
+                    jsonTexts: { ...formState.jsonTexts, [field.key]: nextText },
+                    jsonTouched: { ...formState.jsonTouched, [field.key]: true },
+                  },
+                  field.key,
+                );
+              }}
+            />
           );
         }
 
         if (field.kind === "duration") {
-          const durationField: DurationSchemaField = field;
-          const textVal = formState.durationTexts[durationField.key] ?? "";
-          const fieldErr =
-            durationErrors[durationField.key] ?? paramErrors[durationField.key] ?? null;
           return (
-            <div key={durationField.key} className={styles.settingsFieldGroup}>
-              <label htmlFor={fieldId} className={styles.settingsLabel}>
-                {durationField.label}
-              </label>
-              <input
-                id={fieldId}
-                type="number"
-                min={durationField.displayMinSeconds}
-                max={durationField.displayMaxSeconds}
-                step={1}
-                className={styles.settingsInput}
-                value={textVal}
-                disabled={!editable}
-                onChange={(event) => {
-                  const nextState: FormDraftState = {
+            <DurationFieldWidget
+              key={field.key}
+              field={field}
+              fieldId={fieldId}
+              value={formState.durationTexts[field.key] ?? ""}
+              editable={editable}
+              error={durationErrors[field.key] ?? paramErrors[field.key] ?? null}
+              onChange={(nextText) => {
+                commit(
+                  {
                     ...formState,
-                    durationTexts: {
-                      ...formState.durationTexts,
-                      [durationField.key]: event.target.value,
-                    },
-                  };
-                  setFormState(nextState);
-                  commit(nextState);
-                }}
-              />
-              {fieldErr ? (
-                <p className={styles.settingsFieldError} role="alert">
-                  {fieldErr}
-                </p>
-              ) : null}
-            </div>
+                    durationTexts: { ...formState.durationTexts, [field.key]: nextText },
+                  },
+                  field.key,
+                );
+              }}
+            />
           );
         }
 
-        // boolean
-        const checked = formState.booleanValues[field.key] ?? field.defaultValue;
-        return (
-          <div key={field.key} className={styles.settingsFieldGroup}>
-            <label htmlFor={fieldId} className={styles.settingsCheckboxLabel}>
-              <input
-                id={fieldId}
-                type="checkbox"
-                checked={checked}
-                disabled={!editable}
-                onChange={(event) => {
-                  const nextState: FormDraftState = {
+        if (field.kind === "boolean") {
+          return (
+            <BooleanFieldWidget
+              key={field.key}
+              field={field}
+              fieldId={fieldId}
+              checked={formState.booleanValues[field.key] ?? field.defaultValue}
+              editable={editable}
+              error={paramErrors[field.key] ?? null}
+              onChange={(nextChecked) => {
+                commit(
+                  {
                     ...formState,
-                    booleanValues: {
-                      ...formState.booleanValues,
-                      [field.key]: event.target.checked,
+                    booleanValues: { ...formState.booleanValues, [field.key]: nextChecked },
+                  },
+                  field.key,
+                );
+              }}
+            />
+          );
+        }
+
+        if (field.kind === "typedMap") {
+          const rows = formState.typedMapRows[field.key] ?? [];
+          const updateRows = (updated: TypedMapRowState[]) => {
+            commit(
+              { ...formState, typedMapRows: { ...formState.typedMapRows, [field.key]: updated } },
+              field.key,
+            );
+          };
+          return (
+            <TypedMapFieldWidget
+              key={field.key}
+              field={field}
+              fieldId={fieldId}
+              rows={rows}
+              editable={editable}
+              emptyError={paramErrors[field.key] ?? field.emptyMapMessage}
+              rowErrors={typedMapRowErrors.get(field.key) ?? new Map()}
+              expressionErrors={expressionErrors}
+              previews={previews}
+              suggestionSources={suggestionSources}
+              onAddRow={() => {
+                const updated: TypedMapRowState[] = [
+                  ...rows,
+                  {
+                    rowId: nextRowId,
+                    key: "",
+                    kind: "text",
+                    rawValue: "",
+                    readOnlyJson: false,
+                    hasOriginal: false,
+                    valueTouched: true,
+                  },
+                ];
+                setNextRowId((n) => n + 1);
+                updateRows(updated);
+              }}
+              onUpdateRowKey={(rowId, nextKey) => {
+                updateRows(rows.map((r) => (r.rowId === rowId ? { ...r, key: nextKey } : r)));
+              }}
+              onUpdateRowKind={(rowId, nextKind: ValueKind) => {
+                updateRows(
+                  rows.map((r) => {
+                    if (r.rowId !== rowId) {
+                      return r;
+                    }
+                    const nextRaw = r.readOnlyJson
+                      ? nextKind === "boolean"
+                        ? "false"
+                        : ""
+                      : nextKind === "boolean"
+                        ? r.rawValue === "true"
+                          ? "true"
+                          : "false"
+                        : r.rawValue;
+                    return {
+                      ...r,
+                      kind: nextKind,
+                      rawValue: nextRaw,
+                      readOnlyJson: false,
+                      valueTouched: true,
+                    };
+                  }),
+                );
+              }}
+              onUpdateRowValue={(rowId, nextRaw) => {
+                updateRows(
+                  rows.map((r) =>
+                    r.rowId === rowId
+                      ? { ...r, rawValue: nextRaw, readOnlyJson: false, valueTouched: true }
+                      : r,
+                  ),
+                );
+              }}
+              onRemoveRow={(rowId) => {
+                updateRows(rows.filter((r) => r.rowId !== rowId));
+              }}
+            />
+          );
+        }
+
+        // typedValue
+        const tvState: TypedValueFieldState = formState.typedValues[field.key] ?? {
+          kind: "text",
+          rawValue: "",
+          readOnlyJson: false,
+          hasOriginal: false,
+          valueTouched: false,
+        };
+        return (
+          <TypedValueFieldWidget
+            key={field.key}
+            field={field}
+            fieldId={fieldId}
+            state={tvState}
+            editable={editable}
+            error={typedValueErrors[field.key] ?? paramErrors[field.key] ?? null}
+            exprError={
+              !tvState.readOnlyJson && field.expressions && tvState.kind !== "boolean"
+                ? (expressionErrors.get(field.key) ?? null)
+                : null
+            }
+            previewState={previews.get(field.key)}
+            suggestionSources={suggestionSources}
+            onChangeKind={(nextKind: ValueKind) => {
+              const nextRaw = tvState.readOnlyJson
+                ? nextKind === "boolean"
+                  ? "false"
+                  : ""
+                : nextKind === "boolean"
+                  ? tvState.rawValue === "true"
+                    ? "true"
+                    : "false"
+                  : tvState.rawValue;
+              commit(
+                {
+                  ...formState,
+                  typedValues: {
+                    ...formState.typedValues,
+                    [field.key]: {
+                      ...tvState,
+                      kind: nextKind,
+                      rawValue: nextRaw,
+                      readOnlyJson: false,
+                      valueTouched: true,
                     },
-                  };
-                  setFormState(nextState);
-                  commit(nextState);
-                }}
-              />
-              <span>{field.label}</span>
-            </label>
-            {paramErrors[field.key] ? (
-              <p className={styles.settingsFieldError} role="alert">
-                {paramErrors[field.key]}
-              </p>
-            ) : null}
-          </div>
+                  },
+                },
+                field.key,
+              );
+            }}
+            onChangeValue={(nextRaw) => {
+              commit(
+                {
+                  ...formState,
+                  typedValues: {
+                    ...formState.typedValues,
+                    [field.key]: {
+                      ...tvState,
+                      rawValue: nextRaw,
+                      readOnlyJson: false,
+                      valueTouched: true,
+                    },
+                  },
+                },
+                field.key,
+              );
+            }}
+          />
         );
       })}
+
+      {schema.note ? <p className={styles.settingsHint}>{schema.note}</p> : null}
     </div>
   );
 }

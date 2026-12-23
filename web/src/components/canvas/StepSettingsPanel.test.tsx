@@ -1,18 +1,40 @@
+import fs from "node:fs";
+import path from "node:path";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CreateWebhookActionResult, ListWebhooksActionResult } from "@/app/w/workflow-actions";
 import { parseParameterSchema, type ParameterSchema } from "@/lib/canvas/parameter-schema";
-import { SAMPLE_HTTP_SCHEMA_JSON } from "@/lib/canvas/parameter-schema.test";
-import type { WorkflowNode } from "@/lib/workflow-types";
+import type { WorkflowNode, WorkflowNodeType } from "@/lib/workflow-types";
 import { StepSettingsPanel } from "./StepSettingsPanel";
 import { isEditableFocusTarget } from "./WorkflowCanvasView";
 
-const MANUAL_SCHEMA: ParameterSchema = {
-  note: "Runs when you press Run. No settings needed.",
-  fields: [],
-};
-const WEBHOOK_SCHEMA: ParameterSchema = { note: null, fields: [] };
-const HTTP_SCHEMA = parseParameterSchema(SAMPLE_HTTP_SCHEMA_JSON)!;
+function loadSchemas(): Map<WorkflowNodeType, ParameterSchema> {
+  const filePath = path.resolve(
+    process.cwd(),
+    "..",
+    "backend",
+    "app-api",
+    "src",
+    "test",
+    "resources",
+    "node-types.json",
+  );
+  const raw = JSON.parse(fs.readFileSync(filePath, "utf8")) as {
+    nodeTypes: Array<{ type: WorkflowNodeType; parameters: unknown }>;
+  };
+  const map = new Map<WorkflowNodeType, ParameterSchema>();
+  for (const entry of raw.nodeTypes) {
+    map.set(entry.type, parseParameterSchema(entry.parameters)!);
+  }
+  return map;
+}
+
+const SCHEMAS = loadSchemas();
+const MANUAL_SCHEMA = SCHEMAS.get("manualTrigger")!;
+const WEBHOOK_SCHEMA = SCHEMAS.get("webhookTrigger")!;
+const SET_SCHEMA = SCHEMAS.get("set")!;
+const IF_SCHEMA = SCHEMAS.get("if")!;
+const HTTP_SCHEMA = SCHEMAS.get("httpRequest")!;
 
 afterEach(cleanup);
 
@@ -75,6 +97,7 @@ describe("StepSettingsPanel", () => {
         node={setNode}
         allNodes={[setNode]}
         editable={true}
+        parameterSchema={SET_SCHEMA}
         onClose={vi.fn()}
         onRename={vi.fn()}
         onUpdateParameters={onUpdateParameters}
@@ -114,6 +137,7 @@ describe("StepSettingsPanel", () => {
         node={ifNode}
         allNodes={[ifNode]}
         editable={true}
+        parameterSchema={IF_SCHEMA}
         onClose={vi.fn()}
         onRename={vi.fn()}
         onUpdateParameters={onUpdateParameters}
@@ -198,6 +222,7 @@ describe("StepSettingsPanel", () => {
         node={setNode}
         allNodes={[setNode]}
         editable={false}
+        parameterSchema={SET_SCHEMA}
         onClose={vi.fn()}
         onRename={vi.fn()}
         onUpdateParameters={vi.fn()}
@@ -225,6 +250,7 @@ describe("StepSettingsPanel", () => {
         node={setNode}
         allNodes={[setNode]}
         editable={true}
+        parameterSchema={SET_SCHEMA}
         onClose={vi.fn()}
         onRename={vi.fn()}
         onUpdateParameters={onUpdateParameters}
@@ -324,6 +350,7 @@ describe("StepSettingsPanel", () => {
         node={setNode}
         allNodes={[setNode]}
         editable={true}
+        parameterSchema={SET_SCHEMA}
         onClose={vi.fn()}
         onRename={vi.fn()}
         onUpdateParameters={vi.fn()}
@@ -521,6 +548,7 @@ describe("StepSettingsPanel", () => {
         node={setNode}
         allNodes={[setNode]}
         editable={true}
+        parameterSchema={SET_SCHEMA}
         onClose={vi.fn()}
         onRename={vi.fn()}
         onUpdateParameters={onUpdateParameters}
@@ -569,6 +597,7 @@ describe("StepSettingsPanel", () => {
         node={setNode}
         allNodes={[setNode]}
         editable={true}
+        parameterSchema={SET_SCHEMA}
         onClose={vi.fn()}
         onRename={vi.fn()}
         onUpdateParameters={vi.fn()}
@@ -607,6 +636,7 @@ describe("StepSettingsPanel", () => {
         node={ifNode}
         allNodes={[ifNode]}
         editable={true}
+        parameterSchema={IF_SCHEMA}
         onClose={vi.fn()}
         onRename={vi.fn()}
         onUpdateParameters={vi.fn()}

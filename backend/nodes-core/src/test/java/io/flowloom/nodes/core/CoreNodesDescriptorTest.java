@@ -73,8 +73,17 @@ class CoreNodesDescriptorTest {
     assertNull(WebhookTriggerNode.DESCRIPTOR.parameters().note());
     assertTrue(WebhookTriggerNode.DESCRIPTOR.parameters().fields().isEmpty());
 
-    assertNull(SetNode.DESCRIPTOR.parameters());
-    assertNull(IfNode.DESCRIPTOR.parameters());
+    assertNotNull(SetNode.DESCRIPTOR.parameters());
+    assertEquals(
+        List.of("values", "keepInput"),
+        SetNode.DESCRIPTOR.parameters().fields().stream().map(ParameterField::key).toList());
+
+    assertNotNull(IfNode.DESCRIPTOR.parameters());
+    assertEquals(
+        "True goes to the top output, False to the bottom.", IfNode.DESCRIPTOR.parameters().note());
+    assertEquals(
+        List.of("path", "operator", "value"),
+        IfNode.DESCRIPTOR.parameters().fields().stream().map(ParameterField::key).toList());
 
     ParameterSchema httpSchema = HttpRequestNode.DESCRIPTOR.parameters();
     assertNotNull(httpSchema);
@@ -93,9 +102,68 @@ class CoreNodesDescriptorTest {
         case ParameterField.BooleanField b -> defaults.put(b.key(), b.defaultValue());
         case ParameterField.KeyValueField ignored -> {}
         case ParameterField.JsonField ignored -> {}
+        case ParameterField.TypedMapField ignored -> {}
+        case ParameterField.TypedValueField ignored -> {}
       }
     }
     assertEquals(List.of(), ParameterValidator.validate(httpSchema, defaults));
+  }
+
+  @Test
+  void setNodeTreatsNullKeepInputAsTrue() {
+    Map<String, Object> params = new LinkedHashMap<>();
+    params.put("values", Map.of("added", "yes"));
+    params.put("keepInput", null);
+    Node node = new Node(new NodeId("s1"), NodeType.SET, "Set", params, new Position(0, 0));
+    NodeResult result =
+        new SetNode().execute(new NodeContext(node, Map.of("incoming", 1), UUID.randomUUID(), 1));
+    assertTrue(result instanceof NodeResult.Success);
+    assertEquals(Map.of("incoming", 1, "added", "yes"), ((NodeResult.Success) result).output());
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void sharedSetAndIfParameterCasesMatchValidatorAndExecute() throws IOException {
+    verifySharedCases("/set-parameter-cases.json", SetNode.PARAMETERS, new SetNode(), NodeType.SET);
+    verifySharedCases("/if-parameter-cases.json", IfNode.PARAMETERS, new IfNode(), NodeType.IF);
+  }
+
+  @SuppressWarnings("unchecked")
+  private void verifySharedCases(
+      String resourcePath,
+      ParameterSchema schema,
+      io.flowloom.node.NodeExecutor executor,
+      NodeType nodeType)
+      throws IOException {
+    List<Object> cases;
+    try (InputStream in = CoreNodesDescriptorTest.class.getResourceAsStream(resourcePath)) {
+      assertNotNull(in, "Missing " + resourcePath);
+      String raw = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+      cases = (List<Object>) new MiniJsonParser(raw).parseValue();
+    }
+    assertTrue(cases.size() >= 10, "Expected comprehensive cases in " + resourcePath);
+
+    for (Object item : cases) {
+      Map<String, Object> testCase = (Map<String, Object>) item;
+      String name = (String) testCase.get("name");
+      Map<String, Object> params = (Map<String, Object>) testCase.get("parameters");
+      Map<String, Object> expectedRaw = (Map<String, Object>) testCase.get("expected");
+
+      Map<String, String> actual = new LinkedHashMap<>();
+      for (ParameterProblem problem : ParameterValidator.validate(schema, params)) {
+        actual.put(problem.field(), problem.message());
+      }
+      assertEquals(expectedRaw, actual, resourcePath + " mismatch for case: " + name);
+
+      if (expectedRaw.isEmpty()) {
+        Node node = new Node(new NodeId("n1"), nodeType, "Step", params, new Position(0, 0));
+        NodeResult result =
+            executor.execute(new NodeContext(node, Map.of("score", 10), UUID.randomUUID(), 1));
+        assertTrue(
+            result instanceof NodeResult.Success,
+            resourcePath + " execute() rejected valid case '" + name + "': " + result);
+      }
+    }
   }
 
   @Test

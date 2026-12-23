@@ -68,8 +68,8 @@ import {
 import { graphToFlow, NODE_TYPE_META, type FlowWorkflowNode } from "@/lib/canvas/graph-to-flow";
 import { applyRunToFlow } from "@/lib/canvas/run-to-flow";
 import { recordRecentStep } from "@/lib/canvas/step-preferences";
-import { collectSettingsProblems, dedupeServerParameterErrors } from "@/lib/canvas/step-settings";
-import type { ParameterSchema } from "@/lib/canvas/parameter-schema";
+import { dedupeServerNodeErrors } from "@/lib/canvas/step-settings";
+import { collectSchemaSettingsProblems, type ParameterSchema } from "@/lib/canvas/parameter-schema";
 import { useDraftAutosave } from "@/lib/canvas/use-draft-autosave";
 import { useEditorHistory } from "@/lib/canvas/use-editor-history";
 import { useRunPolling } from "@/lib/canvas/use-run-polling";
@@ -568,7 +568,7 @@ export function WorkflowCanvasView({
   }, [nodeTypes]);
 
   const settingsProblemsMap = useMemo(() => {
-    const map = collectSettingsProblems(draftGraph.nodes, schemasByType);
+    const map = collectSchemaSettingsProblems(draftGraph.nodes, schemasByType);
     if (!inRunView && panelFormError) {
       const targetNode = draftGraph.nodes.find((n) => n.id === panelFormError.nodeId);
       if (targetNode && !map.has(panelFormError.nodeId)) {
@@ -587,7 +587,7 @@ export function WorkflowCanvasView({
     [settingsProblemsMap],
   );
   const visibleDraftErrors = useMemo(
-    () => dedupeServerParameterErrors(draftErrors, settingsProblemsMap),
+    () => dedupeServerNodeErrors(draftErrors, settingsProblemsMap),
     [draftErrors, settingsProblemsMap],
   );
   const baseFlow = useMemo(
@@ -1671,6 +1671,17 @@ export function WorkflowCanvasView({
             onRetryLoadNodeTypes={() => {
               void handleRetryLoadNodeTypes();
             }}
+            serverParameterErrors={
+              settingsProblemsMap.has(singleSelectedNode.id)
+                ? []
+                : visibleDraftErrors
+                    .filter(
+                      (err) =>
+                        err.code === "PARAMETER_INVALID" && err.nodeId === singleSelectedNode.id,
+                    )
+                    .map((err) => err.message.trim())
+                    .filter((msg) => msg.length > 0)
+            }
             focusRequestSeq={
               stepFocusRequest && stepFocusRequest.nodeId === singleSelectedNode.id
                 ? stepFocusRequest.seq

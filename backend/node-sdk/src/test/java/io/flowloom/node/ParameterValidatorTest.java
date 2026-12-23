@@ -22,7 +22,9 @@ class ParameterValidatorTest {
                   false,
                   null,
                   "READ",
-                  List.of("READ", "WRITE"),
+                  List.of(
+                      new ParameterField.SelectOption("READ", "Read"),
+                      new ParameterField.SelectOption("WRITE", "Write")),
                   true,
                   "Choose a valid mode"),
               new ParameterField.TextField(
@@ -163,5 +165,86 @@ class ParameterValidatorTest {
   void emptySchemaHasNoProblems() {
     ParameterSchema empty = ParameterSchema.empty("No settings needed.");
     assertTrue(ParameterValidator.validate(empty, Map.of()).isEmpty());
+  }
+
+  @Test
+  void validatesFieldPathTypedMapAndTypedValueWithNumberWhen() {
+    ParameterSchema schema =
+        new ParameterSchema(
+            null,
+            List.of(
+                new ParameterField.TextField(
+                    "path",
+                    "Field",
+                    true,
+                    null,
+                    "",
+                    "e.g. a.b",
+                    ParameterField.TextFormat.FIELD_PATH,
+                    false,
+                    "Enter a field name",
+                    "Remove empty dots in the field path",
+                    null),
+                new ParameterField.SelectField(
+                    "op",
+                    "Op",
+                    true,
+                    null,
+                    "eq",
+                    List.of(
+                        new ParameterField.SelectOption("eq", "equals"),
+                        new ParameterField.SelectOption("gt", "greater than"),
+                        new ParameterField.SelectOption("exists", "exists")),
+                    false,
+                    "Choose op"),
+                new ParameterField.TypedValueField(
+                    "val",
+                    "Value",
+                    "Value type",
+                    true,
+                    new ParameterField.VisibleWhen("op", List.of("eq", "gt")),
+                    new ParameterField.VisibleWhen("op", List.of("gt")),
+                    true,
+                    "Enter a value",
+                    "Enter a number"),
+                new ParameterField.TypedMapField(
+                    "values",
+                    "Values",
+                    true,
+                    null,
+                    true,
+                    "value",
+                    "+ Add value",
+                    "Add at least one value",
+                    "Every value needs a key",
+                    "Keys must be unique",
+                    "Enter a key",
+                    "Duplicate key",
+                    "Enter a number")));
+
+    Map<String, Object> valid = new LinkedHashMap<>();
+    valid.put("path", "lead.score");
+    valid.put("op", "gt");
+    valid.put("val", 42.5);
+    Map<String, Object> valuesMap = new LinkedHashMap<>();
+    valuesMap.put("a", null);
+    valuesMap.put("b", List.of(1, 2));
+    valid.put("values", valuesMap);
+    assertEquals(List.of(), ParameterValidator.validate(schema, valid));
+
+    Map<String, Object> invalid = new LinkedHashMap<>();
+    invalid.put("path", "lead..score");
+    invalid.put("op", "gt");
+    invalid.put("val", "not-a-number");
+    Map<String, Object> dupMap = new LinkedHashMap<>();
+    dupMap.put("k", 1);
+    dupMap.put(" k ", 2);
+    invalid.put("values", dupMap);
+    assertEquals(
+        List.of(
+            new ParameterProblem("path", "Remove empty dots in the field path"),
+            new ParameterProblem("val", "Enter a number"),
+            new ParameterProblem("values", "Keys must be unique")),
+        ParameterValidator.validate(schema, invalid));
   }
 }

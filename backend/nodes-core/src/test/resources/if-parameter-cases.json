@@ -1,0 +1,107 @@
+[
+  {
+    "name": "empty path",
+    "parameters": { "path": "", "operator": "equals", "value": "a" },
+    "expected": { "path": "Enter a field name" }
+  },
+  {
+    "name": "missing path",
+    "parameters": { "operator": "equals", "value": "a" },
+    "expected": { "path": "Enter a field name" }
+  },
+  {
+    "name": "empty segment in path",
+    "parameters": { "path": "lead..score", "operator": "equals", "value": 1 },
+    "expected": { "path": "Remove empty dots in the field path" }
+  },
+  {
+    "name": "leading dot in path",
+    "parameters": { "path": ".score", "operator": "equals", "value": 1 },
+    "expected": { "path": "Remove empty dots in the field path" }
+  },
+  {
+    "name": "trailing dot in path",
+    "parameters": { "path": "score.", "operator": "equals", "value": 1 },
+    "expected": { "path": "Remove empty dots in the field path" }
+  },
+  {
+    "name": "bogus operator",
+    "parameters": { "path": "score", "operator": "bogus", "value": 1 },
+    "expected": { "operator": "Choose a condition" }
+  },
+  {
+    "name": "missing operator",
+    "parameters": { "path": "score", "value": 1 },
+    "expected": { "operator": "Choose a condition" }
+  },
+  {
+    "name": "missing value for equals",
+    "parameters": { "path": "score", "operator": "equals" },
+    "expected": { "value": "Enter a value" }
+  },
+  {
+    "name": "null value for equals",
+    "parameters": { "path": "score", "operator": "equals", "value": null },
+    "expected": { "value": "Enter a value" }
+  },
+  {
+    "name": "text value for greaterThan",
+    "parameters": { "path": "score", "operator": "greaterThan", "value": "50" },
+    "expected": { "value": "Enter a number" }
+  },
+  {
+    "name": "boolean value for lessThan",
+    "parameters": { "path": "score", "operator": "lessThan", "value": true },
+    "expected": { "value": "Enter a number" }
+  },
+  {
+    "name": "expression value for greaterThan",
+    "parameters": { "path": "score", "operator": "greaterThan", "value": "{{ $json.threshold }}" },
+    "expected": {}
+  },
+  {
+    "name": "number value for lessThan",
+    "parameters": { "path": "score", "operator": "lessThan", "value": 50 },
+    "expected": {}
+  },
+  {
+    "name": "object value for equals",
+    "parameters": { "path": "meta", "operator": "equals", "value": { "tier": "vip" } },
+    "expected": {}
+  },
+  {
+    "name": "list value for notEquals",
+    "parameters": { "path": "tags", "operator": "notEquals", "value": ["a", "b"] },
+    "expected": {}
+  },
+  {
+    "name": "exists without value",
+    "parameters": { "path": "lead.email", "operator": "exists" },
+    "expected": {}
+  },
+  {
+    "name": "notExists without value",
+    "parameters": { "path": "lead.email", "operator": "notExists" },
+    "expected": {}
+  },
+  {
+    "name": "leftover value with exists",
+    "parameters": { "path": "lead.email", "operator": "exists", "value": "leftover" },
+    "expected": {}
+  },
+  {
+    "name": "leftover value with notExists",
+    "parameters": { "path": "lead.email", "operator": "notExists", "value": 123 },
+    "expected": {}
+  },
+  {
+    "name": "unknown extra key",
+    "parameters": {
+      "path": "score",
+      "operator": "equals",
+      "value": 10,
+      "extraCustom": true
+    },
+    "expected": {}
+  }
+]

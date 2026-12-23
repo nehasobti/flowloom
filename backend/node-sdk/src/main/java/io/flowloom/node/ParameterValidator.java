@@ -4,11 +4,13 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /** Validates a node's parameter map against its {@link ParameterSchema}. */
 public final class ParameterValidator {
@@ -37,7 +39,7 @@ public final class ParameterValidator {
 
   private static String validateField(
       ParameterField field, Map<String, Object> params, Map<String, ParameterField> fieldsByKey) {
-    boolean visible = isVisible(field, params, fieldsByKey);
+    boolean visible = matchesCondition(field.visibleWhen(), params, fieldsByKey);
     Object value = params.get(field.key());
 
     if (!visible) {
@@ -54,12 +56,16 @@ public final class ParameterValidator {
       case ParameterField.JsonField json -> validateJson(json, value);
       case ParameterField.DurationField duration -> validateDuration(duration, value);
       case ParameterField.BooleanField bool -> validateBoolean(bool, value);
+      case ParameterField.TypedMapField typedMap -> validateTypedMap(typedMap, value);
+      case ParameterField.TypedValueField typedValue ->
+          validateTypedValue(typedValue, value, params, fieldsByKey);
     };
   }
 
-  private static boolean isVisible(
-      ParameterField field, Map<String, Object> params, Map<String, ParameterField> fieldsByKey) {
-    ParameterField.VisibleWhen condition = field.visibleWhen();
+  private static boolean matchesCondition(
+      ParameterField.VisibleWhen condition,
+      Map<String, Object> params,
+      Map<String, ParameterField> fieldsByKey) {
     if (condition == null) {
       return true;
     }
@@ -114,6 +120,14 @@ public final class ParameterValidator {
     if (field.format() == ParameterField.TextFormat.URL) {
       return validateHttpUrl(raw.trim(), field);
     }
+    if (field.format() == ParameterField.TextFormat.FIELD_PATH) {
+      String[] segments = raw.split("\\.", -1);
+      for (String segment : segments) {
+        if (segment.isEmpty()) {
+          return field.invalidFormatMessage();
+        }
+      }
+    }
     return null;
   }
 
@@ -146,14 +160,19 @@ public final class ParameterValidator {
     }
     if (field.caseInsensitive()) {
       String normalized = raw.trim().toUpperCase(Locale.ROOT);
-      for (String option : field.options()) {
-        if (option.toUpperCase(Locale.ROOT).equals(normalized)) {
+      for (ParameterField.SelectOption option : field.options()) {
+        if (option.value().toUpperCase(Locale.ROOT).equals(normalized)) {
           return null;
         }
       }
       return field.invalidMessage();
     }
-    return field.options().contains(raw) ? null : field.invalidMessage();
+    for (ParameterField.SelectOption option : field.options()) {
+      if (option.value().equals(raw)) {
+        return null;
+      }
+    }
+    return field.invalidMessage();
   }
 
   private static String validateKeyValue(ParameterField.KeyValueField field, Object value) {
@@ -218,6 +237,53 @@ public final class ParameterValidator {
       return field.required() ? field.invalidMessage() : null;
     }
     return value instanceof Boolean ? null : field.invalidMessage();
+  }
+
+  private static String validateTypedMap(ParameterField.TypedMapField field, Object value) {
+    if (value == null) {
+      return field.required() ? field.emptyMapMessage() : null;
+    }
+    if (!(value instanceof Map<?, ?> map)) {
+      return field.emptyMapMessage();
+    }
+    if (map.isEmpty()) {
+      return field.required() ? field.emptyMapMessage() : null;
+    }
+    Set<String> seenKeys = new HashSet<>();
+    for (Map.Entry<?, ?> entry : map.entrySet()) {
+      if (!(entry.getKey() instanceof String rawKey)) {
+        return field.emptyKeyMessage();
+      }
+      String trimmedKey = rawKey.trim();
+      if (trimmedKey.isEmpty()) {
+        return field.emptyKeyMessage();
+      }
+      if (!seenKeys.add(trimmedKey)) {
+        return field.duplicateKeyMessage();
+      }
+    }
+    return null;
+  }
+
+  private static String validateTypedValue(
+      ParameterField.TypedValueField field,
+      Object value,
+      Map<String, Object> params,
+      Map<String, ParameterField> fieldsByKey) {
+    if (value == null) {
+      return field.required() ? field.requiredMessage() : null;
+    }
+    if (value instanceof String s && field.expressions() && s.contains("{{")) {
+      return null;
+    }
+    boolean mustBeNumber =
+        field.numberWhen() != null && matchesCondition(field.numberWhen(), params, fieldsByKey);
+    if (mustBeNumber) {
+      if (!(value instanceof Number n) || !Double.isFinite(n.doubleValue())) {
+        return field.invalidNumberMessage();
+      }
+    }
+    return null;
   }
 
   private static boolean isIntegral(Number n) {

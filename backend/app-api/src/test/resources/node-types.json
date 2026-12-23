@@ -1,0 +1,334 @@
+{
+  "nodeTypes": [
+    {
+      "type": "manualTrigger",
+      "version": 1,
+      "label": "Manual trigger",
+      "defaultName": "Manual trigger",
+      "description": "Run this workflow on demand with test data",
+      "group": "triggers",
+      "icon": "manualTrigger",
+      "trigger": true,
+      "inputs": 0,
+      "outputs": ["main"],
+      "parameters": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true,
+        "x-flowloom": {
+          "order": [],
+          "note": "Runs when you press Run. No settings needed."
+        }
+      }
+    },
+    {
+      "type": "webhookTrigger",
+      "version": 1,
+      "label": "Webhook trigger",
+      "defaultName": "Webhook",
+      "description": "Start when an external HTTP request arrives",
+      "group": "triggers",
+      "icon": "webhookTrigger",
+      "trigger": true,
+      "inputs": 0,
+      "outputs": ["main"],
+      "parameters": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true,
+        "x-flowloom": {
+          "order": []
+        }
+      }
+    },
+    {
+      "type": "set",
+      "version": 1,
+      "label": "Set",
+      "defaultName": "Set",
+      "description": "Set or add fields on the current item",
+      "group": "actions",
+      "icon": "set",
+      "trigger": false,
+      "inputs": 1,
+      "outputs": ["main"],
+      "parameters": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "values": {
+            "type": "object",
+            "title": "Values",
+            "additionalProperties": true,
+            "x-flowloom": {
+              "widget": "typedMap",
+              "expressions": true,
+              "labels": {
+                "row": "value",
+                "addButton": "+ Add value"
+              },
+              "messages": {
+                "emptyMap": "Add at least one value",
+                "emptyKey": "Every value needs a key",
+                "duplicateKey": "Keys must be unique",
+                "rowEmptyKey": "Enter a key",
+                "rowDuplicateKey": "Duplicate key",
+                "invalidNumber": "Enter a number"
+              }
+            }
+          },
+          "keepInput": {
+            "type": "boolean",
+            "title": "Keep the incoming data",
+            "default": true,
+            "x-flowloom": {
+              "widget": "boolean",
+              "expressions": false,
+              "messages": {
+                "invalid": "Must be true or false"
+              }
+            }
+          }
+        },
+        "required": ["values"],
+        "additionalProperties": true,
+        "x-flowloom": {
+          "order": ["values", "keepInput"]
+        }
+      }
+    },
+    {
+      "type": "if",
+      "version": 1,
+      "label": "If",
+      "defaultName": "If",
+      "description": "Branch into true or false paths by a condition",
+      "group": "actions",
+      "icon": "if",
+      "trigger": false,
+      "inputs": 1,
+      "outputs": ["true", "false"],
+      "parameters": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Field",
+            "default": "",
+            "x-flowloom": {
+              "widget": "text",
+              "format": "fieldPath",
+              "placeholder": "e.g. lead.score",
+              "expressions": false,
+              "messages": {
+                "required": "Enter a field name",
+                "invalidFormat": "Remove empty dots in the field path"
+              }
+            }
+          },
+          "operator": {
+            "type": "string",
+            "title": "Condition",
+            "enum": ["equals", "notEquals", "greaterThan", "lessThan", "exists", "notExists"],
+            "default": "equals",
+            "x-flowloom": {
+              "widget": "select",
+              "labels": {
+                "equals": "is equal to",
+                "notEquals": "is not equal to",
+                "greaterThan": "is greater than",
+                "lessThan": "is less than",
+                "exists": "exists",
+                "notExists": "does not exist"
+              },
+              "caseInsensitive": false,
+              "expressions": false,
+              "messages": {
+                "invalid": "Choose a condition"
+              }
+            }
+          },
+          "value": {
+            "title": "Value",
+            "x-flowloom": {
+              "widget": "typedValue",
+              "expressions": true,
+              "labels": {
+                "type": "Value type"
+              },
+              "numberWhen": {
+                "field": "operator",
+                "values": ["greaterThan", "lessThan"]
+              },
+              "messages": {
+                "required": "Enter a value",
+                "invalidNumber": "Enter a number"
+              },
+              "visibleWhen": {
+                "field": "operator",
+                "values": ["equals", "notEquals", "greaterThan", "lessThan"]
+              }
+            }
+          }
+        },
+        "required": ["path", "operator", "value"],
+        "additionalProperties": true,
+        "x-flowloom": {
+          "order": ["path", "operator", "value"],
+          "note": "True goes to the top output, False to the bottom."
+        }
+      }
+    },
+    {
+      "type": "httpRequest",
+      "version": 1,
+      "label": "HTTP request",
+      "defaultName": "HTTP request",
+      "description": "Call an external HTTP endpoint",
+      "group": "actions",
+      "icon": "httpRequest",
+      "trigger": false,
+      "inputs": 1,
+      "outputs": ["main"],
+      "parameters": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "title": "Method",
+            "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"],
+            "default": "GET",
+            "x-flowloom": {
+              "widget": "select",
+              "labels": {
+                "GET": "GET",
+                "POST": "POST",
+                "PUT": "PUT",
+                "PATCH": "PATCH",
+                "DELETE": "DELETE"
+              },
+              "caseInsensitive": true,
+              "expressions": false,
+              "messages": {
+                "invalid": "Choose a valid HTTP method"
+              }
+            }
+          },
+          "url": {
+            "type": "string",
+            "title": "URL",
+            "default": "",
+            "x-flowloom": {
+              "widget": "text",
+              "format": "url",
+              "placeholder": "https://api.example.com/items",
+              "expressions": true,
+              "messages": {
+                "required": "Enter a URL",
+                "invalidFormat": "Enter a valid http or https URL",
+                "userInfo": "URL cannot include a username or password"
+              }
+            }
+          },
+          "headers": {
+            "type": "object",
+            "title": "Headers",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "x-flowloom": {
+              "widget": "keyValue",
+              "expressions": true,
+              "labels": {
+                "row": "header",
+                "addButton": "+ Add header"
+              },
+              "messages": {
+                "invalidType": "Headers must be key-value pairs",
+                "emptyKey": "Every header needs a name",
+                "duplicateKey": "Duplicate header name",
+                "invalidValue": "Header values must be text"
+              }
+            }
+          },
+          "query": {
+            "type": "object",
+            "title": "Query parameters",
+            "additionalProperties": {
+              "type": ["string", "number", "boolean"]
+            },
+            "x-flowloom": {
+              "widget": "keyValue",
+              "expressions": true,
+              "labels": {
+                "row": "query",
+                "addButton": "+ Add query"
+              },
+              "messages": {
+                "invalidType": "Query parameters must be key-value pairs",
+                "emptyKey": "Every query parameter needs a name",
+                "duplicateKey": "Duplicate query parameter name",
+                "invalidValue": "Query values must be text, number, or true/false"
+              }
+            }
+          },
+          "body": {
+            "title": "Body (JSON)",
+            "x-flowloom": {
+              "widget": "json",
+              "placeholder": "{\"key\": \"value\"}",
+              "expressions": true,
+              "messages": {
+                "invalidJson": "Enter valid JSON",
+                "hiddenValue": "Body is only allowed for POST, PUT, or PATCH"
+              },
+              "visibleWhen": {
+                "field": "method",
+                "values": ["POST", "PUT", "PATCH"]
+              }
+            }
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "title": "Timeout (seconds)",
+            "default": 10000,
+            "minimum": 1,
+            "maximum": 30000,
+            "x-flowloom": {
+              "widget": "duration",
+              "unit": "seconds",
+              "displayMin": 1,
+              "displayMax": 30,
+              "expressions": false,
+              "messages": {
+                "invalid": "Timeout must be between 1 and 30 seconds",
+                "inputError": "Enter a whole number from 1 to 30"
+              }
+            }
+          },
+          "followRedirects": {
+            "type": "boolean",
+            "title": "Follow redirects",
+            "default": true,
+            "x-flowloom": {
+              "widget": "boolean",
+              "expressions": false,
+              "messages": {
+                "invalid": "Must be true or false"
+              }
+            }
+          }
+        },
+        "required": ["url"],
+        "additionalProperties": true,
+        "x-flowloom": {
+          "order": ["method", "url", "headers", "query", "body", "timeoutMs", "followRedirects"]
+        }
+      }
+    }
+  ]
+}

@@ -257,5 +257,61 @@ class NodeParameterValidatorTest {
             () -> webhookService.trigger(rawToken.value(), Map.of()));
     assertTrue(
         webhookEx.errors().stream().anyMatch(e -> e.code() == GraphErrorCode.PARAMETER_INVALID));
+
+    // Wrong If setting (greaterThan with non-number) is also refused on both manual and webhook
+    // runs.
+    WorkflowGraph badIfManual =
+        new WorkflowGraph(
+            List.of(
+                new Node(
+                    new NodeId("t1"),
+                    NodeType.MANUAL_TRIGGER,
+                    "Start",
+                    Map.of(),
+                    new Position(0, 0)),
+                new Node(
+                    new NodeId("if1"),
+                    NodeType.IF,
+                    "Check",
+                    Map.of("path", "score", "operator", "greaterThan", "value", "abc"),
+                    new Position(300, 0))),
+            List.of(new Edge(new NodeId("t1"), "main", new NodeId("if1"))));
+    stored[0] = new Workflow(workflowId, workspaceId, "Flow", badIfManual, 3L, userId, now, now);
+    RunInvalidWorkflowException ifManualEx =
+        assertThrows(
+            RunInvalidWorkflowException.class,
+            () -> runService.startManualRun(userId, workspaceId, workflowId, Map.of()));
+    assertTrue(
+        ifManualEx.errors().stream()
+            .anyMatch(e ->
+                e.code() == GraphErrorCode.PARAMETER_INVALID
+                    && "Enter a number".equals(e.message())));
+
+    WorkflowGraph badIfWebhook =
+        new WorkflowGraph(
+            List.of(
+                new Node(
+                    new NodeId("w1"),
+                    NodeType.WEBHOOK_TRIGGER,
+                    "Webhook",
+                    Map.of(),
+                    new Position(0, 0)),
+                new Node(
+                    new NodeId("if1"),
+                    NodeType.IF,
+                    "Check",
+                    Map.of("path", "score", "operator", "greaterThan", "value", "abc"),
+                    new Position(300, 0))),
+            List.of(new Edge(new NodeId("w1"), "main", new NodeId("if1"))));
+    stored[0] = new Workflow(workflowId, workspaceId, "Flow", badIfWebhook, 4L, userId, now, now);
+    WebhookWorkflowInvalidException ifWebhookEx =
+        assertThrows(
+            WebhookWorkflowInvalidException.class,
+            () -> webhookService.trigger(rawToken.value(), Map.of()));
+    assertTrue(
+        ifWebhookEx.errors().stream()
+            .anyMatch(e ->
+                e.code() == GraphErrorCode.PARAMETER_INVALID
+                    && "Enter a number".equals(e.message())));
   }
 }

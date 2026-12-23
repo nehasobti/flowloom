@@ -1,0 +1,79 @@
+[
+  {
+    "name": "empty values object",
+    "parameters": { "values": {}, "keepInput": true },
+    "expected": { "values": "Add at least one value" }
+  },
+  {
+    "name": "missing values",
+    "parameters": { "keepInput": true },
+    "expected": { "values": "Add at least one value" }
+  },
+  {
+    "name": "non-object values",
+    "parameters": { "values": "bad", "keepInput": true },
+    "expected": { "values": "Add at least one value" }
+  },
+  {
+    "name": "blank key",
+    "parameters": { "values": { "  ": "x" }, "keepInput": true },
+    "expected": { "values": "Every value needs a key" }
+  },
+  {
+    "name": "duplicate keys after trimming",
+    "parameters": { "values": { "score": 1, " score ": 2 }, "keepInput": true },
+    "expected": { "values": "Keys must be unique" }
+  },
+  {
+    "name": "keepInput not boolean",
+    "parameters": { "values": { "a": 1 }, "keepInput": "yes" },
+    "expected": { "keepInput": "Must be true or false" }
+  },
+  {
+    "name": "missing keepInput",
+    "parameters": { "values": { "a": 1 } },
+    "expected": {}
+  },
+  {
+    "name": "null keepInput",
+    "parameters": { "values": { "a": 1 }, "keepInput": null },
+    "expected": {}
+  },
+  {
+    "name": "object, list and null values",
+    "parameters": {
+      "values": {
+        "meta": { "source": "web", "nested": [1, 2] },
+        "tags": ["vip", "priority"],
+        "empty": null
+      },
+      "keepInput": true
+    },
+    "expected": {}
+  },
+  {
+    "name": "expression value",
+    "parameters": {
+      "values": { "greeting": "Hi {{ $json.name }}" },
+      "keepInput": true
+    },
+    "expected": {}
+  },
+  {
+    "name": "unknown extra key",
+    "parameters": {
+      "values": { "score": 80 },
+      "keepInput": false,
+      "extraField": "kept"
+    },
+    "expected": {}
+  },
+  {
+    "name": "valid primitives",
+    "parameters": {
+      "values": { "name": "Dana", "score": 80, "vip": true },
+      "keepInput": true
+    },
+    "expected": {}
+  }
+]

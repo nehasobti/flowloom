@@ -1,6 +1,7 @@
 package io.flowloom.node;
 
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -12,7 +13,9 @@ public sealed interface ParameterField
         ParameterField.KeyValueField,
         ParameterField.JsonField,
         ParameterField.DurationField,
-        ParameterField.BooleanField {
+        ParameterField.BooleanField,
+        ParameterField.TypedMapField,
+        ParameterField.TypedValueField {
 
   String key();
 
@@ -24,7 +27,7 @@ public sealed interface ParameterField
 
   boolean expressions();
 
-  /** Field visibility condition: visible only when another field matches one of the values. */
+  /** Field condition: applies only when another field matches one of the values. */
   record VisibleWhen(String field, List<String> values) {
     public VisibleWhen {
       requireNonBlank(field, "visibleWhen.field");
@@ -39,9 +42,18 @@ public sealed interface ParameterField
     }
   }
 
+  /** Option pair for {@link SelectField} with stored wire value and user-facing label. */
+  record SelectOption(String value, String label) {
+    public SelectOption {
+      requireNonBlank(value, "option.value");
+      requireNonBlank(label, "option.label");
+    }
+  }
+
   enum TextFormat {
     NONE,
-    URL
+    URL,
+    FIELD_PATH
   }
 
   enum KeyValueType {
@@ -75,6 +87,9 @@ public sealed interface ParameterField
         requireNonBlank(invalidFormatMessage, "invalidFormatMessage");
         requireNonBlank(userInfoMessage, "userInfoMessage");
       }
+      if (format == TextFormat.FIELD_PATH) {
+        requireNonBlank(invalidFormatMessage, "invalidFormatMessage");
+      }
     }
   }
 
@@ -84,7 +99,7 @@ public sealed interface ParameterField
       boolean required,
       VisibleWhen visibleWhen,
       String defaultValue,
-      List<String> options,
+      List<SelectOption> options,
       boolean caseInsensitive,
       String invalidMessage)
       implements ParameterField {
@@ -97,10 +112,14 @@ public sealed interface ParameterField
       if (options.isEmpty()) {
         throw new IllegalArgumentException("SelectField options must not be empty");
       }
-      for (String option : options) {
-        requireNonBlank(option, "option");
+      Set<String> seenValues = new HashSet<>();
+      for (SelectOption option : options) {
+        Objects.requireNonNull(option, "option");
+        if (!seenValues.add(option.value())) {
+          throw new IllegalArgumentException("Duplicate SelectField option: " + option.value());
+        }
       }
-      if (defaultValue != null && !options.contains(defaultValue)) {
+      if (defaultValue != null && !seenValues.contains(defaultValue)) {
         throw new IllegalArgumentException(
             "SelectField defaultValue must be one of options: " + defaultValue);
       }
@@ -221,6 +240,59 @@ public sealed interface ParameterField
     @Override
     public boolean expressions() {
       return false;
+    }
+  }
+
+  record TypedMapField(
+      String key,
+      String label,
+      boolean required,
+      VisibleWhen visibleWhen,
+      boolean expressions,
+      String rowLabel,
+      String addButtonLabel,
+      String emptyMapMessage,
+      String emptyKeyMessage,
+      String duplicateKeyMessage,
+      String rowEmptyKeyMessage,
+      String rowDuplicateKeyMessage,
+      String invalidNumberMessage)
+      implements ParameterField {
+
+    public TypedMapField {
+      requireNonBlank(key, "key");
+      requireNonBlank(label, "label");
+      requireNonBlank(rowLabel, "rowLabel");
+      requireNonBlank(addButtonLabel, "addButtonLabel");
+      requireNonBlank(emptyMapMessage, "emptyMapMessage");
+      requireNonBlank(emptyKeyMessage, "emptyKeyMessage");
+      requireNonBlank(duplicateKeyMessage, "duplicateKeyMessage");
+      requireNonBlank(rowEmptyKeyMessage, "rowEmptyKeyMessage");
+      requireNonBlank(rowDuplicateKeyMessage, "rowDuplicateKeyMessage");
+      requireNonBlank(invalidNumberMessage, "invalidNumberMessage");
+    }
+  }
+
+  record TypedValueField(
+      String key,
+      String label,
+      String typeLabel,
+      boolean required,
+      VisibleWhen visibleWhen,
+      VisibleWhen numberWhen,
+      boolean expressions,
+      String requiredMessage,
+      String invalidNumberMessage)
+      implements ParameterField {
+
+    public TypedValueField {
+      requireNonBlank(key, "key");
+      requireNonBlank(label, "label");
+      requireNonBlank(typeLabel, "typeLabel");
+      if (required) {
+        requireNonBlank(requiredMessage, "requiredMessage");
+      }
+      requireNonBlank(invalidNumberMessage, "invalidNumberMessage");
     }
   }
 

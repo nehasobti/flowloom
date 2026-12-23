@@ -6,8 +6,8 @@ and `docs/adr/` hold the reasons behind choices. Last updated: 2026-12-23.
 ## Current state
 
 - **Current phase:** Phase 5, Editor complete.
-- **Last completed task:** Task 34, Settings forms from node schemas (part 1) (2026-12-23; pending review and merge).
-- **Next task:** Task 35, Settings forms from node schemas (part 2) (see Remaining tasks below).
+- **Last completed task:** Task 35, Settings forms from node schemas (part 2) + Fix 1 (2026-12-23; pending review and merge).
+- **Next task:** Task 36, Data panel (see Remaining tasks below).
 - **Working method:** one small task at a time. The lead writes the task, the developer builds it, the
   lead reviews the real diff and runs every check plus a real browser run, the owner runs all git and
   deploy commands. Every task must change something visible in the app (rule since 2026-12-18).
@@ -42,7 +42,8 @@ Task numbers before 23 are not certain in this file; from Task 23 on, Task N = P
 | 31 | Undo and redo | #30 | `web/src/lib/canvas/history.ts` (incl. `renameStepCommand`), `web/src/lib/canvas/use-editor-history.ts`, `web/src/lib/canvas/editor-commands.ts`, `web/src/lib/canvas/step-settings.ts`, `web/src/components/canvas/WorkflowCanvasView.tsx`, `web/src/components/canvas/CanvasTopBar.tsx`, `web/e2e/phase5-undo.spec.ts`, ADR 0030. Fix 1: trim step names on rename (`renameStepCommand`) and remove unused graph mutation helpers |
 | 32 | Step list from the server, recent and favourites | #31 | `backend/node-sdk/.../node/NodeDescriptor.java`, `NodeGroup.java`, `nodes-core/.../CoreNodes.java` (`descriptors()`), `app-api/.../node/NodeTypeController.java` (`GET /api/v1/node-types`), `web/src/lib/node-types.ts`, `web/src/app/w/node-type-actions.ts`, `web/src/lib/canvas/step-preferences.ts`, `web/src/components/canvas/AddStepPanel.tsx`, `WorkflowCanvasView.tsx`, `web/e2e/phase5-node-panel.spec.ts`, ADR 0031. Fix 1: keep search box fixed at 2rem while only `.addStepList` scrolls, scroll highlighted row into view on arrow nav, move focus to search when removing a favourite, block Delete/Backspace while panel is open, and manage Retry/search focus on error/load |
 | 33 | Command palette and shortcuts | #32 | `web/src/lib/search-rank.ts`, `web/src/lib/theme-preference.ts`, `web/src/lib/canvas/command-registry.ts`, `web/src/components/canvas/CommandPalette.tsx`, `web/src/components/canvas/ShortcutsDialog.tsx`, `web/src/components/ThemeToggle.tsx`, `web/src/components/canvas/WorkflowCanvasView.tsx`, `web/e2e/phase5-palette.spec.ts`, ADR 0032. Fix 1: modal backdrop z-index (`var(--z-modal)`), capture-phase Escape/Tab isolation, focus retention on clicks inside modals (and cancel pending focus-restore RAF on reopen), preserve pre-palette focus across palette -> shortcuts -> Escape, `"Open <step>"` focus handoff to StepSettingsPanel/RunResultsPanel, and best-match group ordering for non-empty search queries. Fix 2: one-shot consumption of `"Open <step>"` focus requests (`onFocusRequestHandled`), stop modal `mousedown` propagation to document outside-click listeners behind modals, and ignore `event.repeat` for `Ctrl/Cmd+K` and `?` (while undo/redo keep repeating) |
-| 34 | Settings forms from node schemas (part 1) | (pending) | `backend/node-sdk/.../node/ParameterSchema.java`, `ParameterField.java`, `ParameterProblem.java`, `ParameterValidator.java`, `NodeDescriptor.java`, `backend/nodes-core/.../HttpRequestNode.java` (+ Manual/Webhook/Set/If descriptors & `http-request-parameter-cases.json`), `backend/engine-core/.../GraphErrorCode.java` (`PARAMETER_INVALID`), `backend/security/.../workflow/NodeParameterValidator.java`, `WorkflowValidation.java`, `backend/app-api/.../node/ParameterSchemaJson.java`, `NodeTypeResponse.java`, `web/src/lib/canvas/parameter-schema.ts`, `web/src/components/canvas/SchemaForm.tsx`, `StepSettingsPanel.tsx`, `WorkflowCanvasView.tsx`, `web/e2e/phase5-schema-forms.spec.ts`, ADR 0033 |
+| 34 | Settings forms from node schemas (part 1) | #33 | `backend/node-sdk/.../node/ParameterSchema.java`, `ParameterField.java`, `ParameterProblem.java`, `ParameterValidator.java`, `NodeDescriptor.java`, `backend/nodes-core/.../HttpRequestNode.java` (+ Manual/Webhook/Set/If descriptors & `http-request-parameter-cases.json`), `backend/engine-core/.../GraphErrorCode.java` (`PARAMETER_INVALID`), `backend/security/.../workflow/NodeParameterValidator.java`, `WorkflowValidation.java`, `backend/app-api/.../node/ParameterSchemaJson.java`, `NodeTypeResponse.java`, `web/src/lib/canvas/parameter-schema.ts`, `web/src/components/canvas/SchemaForm.tsx`, `StepSettingsPanel.tsx`, `WorkflowCanvasView.tsx`, `web/e2e/phase5-schema-forms.spec.ts`, ADR 0033 |
+| 35 | Settings forms from node schemas (part 2) | (pending) | `backend/node-sdk/.../node/ParameterField.java` (`TypedMapField`, `TypedValueField`, `SelectOption`, `FIELD_PATH`), `ParameterValidator.java`, `NodeDescriptor.java` (non-null `parameters`), `backend/nodes-core/.../SetNode.java` & `IfNode.java` (+ `set-parameter-cases.json`, `if-parameter-cases.json`), `backend/app-api/.../node/ParameterSchemaJson.java` (+ `node-types.json` verified in `NodeTypeControllerTest`), `web/src/lib/canvas/expression-text.ts`, `typed-value.ts`, `parameter-schema.ts`, `step-settings.ts` (`dedupeServerNodeErrors`), `web/src/components/canvas/schema-fields/` (1 widget per file + shared `TypedValueInput`), `SchemaForm.tsx`, `StepSettingsPanel.tsx` (server `PARAMETER_INVALID` alert), `web/e2e/phase5-schema-forms-set-if.spec.ts`, ADR 0033 Part 2. Fix 1: `SchemaForm.tsx` `commit()` writes only touched or newly visible fields and deletes only fields that become hidden; text JSON bodies render with quotes (`JSON.stringify`); `SelectFieldWidget.tsx` shows disabled `"Choose…"` for invalid or missing required values; `TestDataPopover.tsx` handles `Escape` in capture phase so first `Escape` closes only `TestDataPopover`; restored missing-schema Retry test in `SchemaForm.test.tsx` |
 
 Phase 3 tasks for reference: 21 workflows page and canvas (#20), 22 run view (#21), 23 canvas editing
 (#22), 24 step settings panel (#23), 25 webhook address (#24). The numbers for 21 and 22: UNVERIFIED – check.
@@ -53,7 +54,6 @@ Phase 4 has no remaining tasks. Phase 5 (Editor complete) tasks, in order:
 
 | Task | Name | Goal |
 | --- | --- | --- |
-| 35 | Settings forms from node schemas (part 2) | Set and If settings are drawn from schemas too; the hand-built forms and copied rules are removed. |
 | 36 | Data panel | The settings drawer shows the step's input and output as table, JSON or field list; drag a field into a setting to insert its expression. |
 | 37 | Expression editor complete | Field suggestions without a run, function signature help while typing, and a larger expression editor window. |
 | 38 | Test this step | "Test this step" runs only the selected step with sample input and shows its output. |
@@ -111,13 +111,15 @@ Web (paths under `web/src/`):
   origin; HttpOnly access-token cookie).
 - Types: `lib/workflow-types.ts`, `lib/run-types.ts`, `lib/node-types.ts`.
 - Canvas: `components/canvas/WorkflowCanvasView.tsx` (state, autosave, active run, sample run),
-  `CommandPalette.tsx`, `ShortcutsDialog.tsx`, `StepSettingsPanel.tsx`, `SchemaForm.tsx`,
-  `ExpressionSuggestions.tsx`, `ExpressionErrorHint.tsx`, `ExpressionPreview.tsx`,
-  `RunResultsPanel.tsx`, `TestDataPopover.tsx`.
+  `CommandPalette.tsx`, `ShortcutsDialog.tsx`, `StepSettingsPanel.tsx` (all 5 step types via
+  `SchemaForm` + server `PARAMETER_INVALID` alert), `SchemaForm.tsx`, `schema-fields/` (1 file per
+  widget + shared `TypedValueInput`), `ExpressionSuggestions.tsx`, `ExpressionErrorHint.tsx`,
+  `ExpressionPreview.tsx`, `RunResultsPanel.tsx`, `TestDataPopover.tsx`.
 - Logic: `lib/search-rank.ts`, `lib/theme-preference.ts`, `lib/canvas/command-registry.ts`
-  (`buildEditorActions`, `findMatchingAction`, `formatShortcutCombos`), `lib/canvas/parameter-schema.ts`
-  (`parseParameterSchema`, `validateParameters`), `lib/canvas/step-settings.ts`
-  (`dedupeServerParameterErrors`), `connection-rules.ts`, `editor-commands.ts`,
+  (`buildEditorActions`, `findMatchingAction`, `formatShortcutCombos`), `lib/canvas/expression-text.ts`,
+  `lib/canvas/typed-value.ts`, `lib/canvas/parameter-schema.ts` (`parseParameterSchema`,
+  `validateParameters`, `collectSchemaSettingsProblems`), `lib/canvas/step-settings.ts`
+  (`validateNodeName`, `dedupeServerNodeErrors`), `connection-rules.ts`, `editor-commands.ts`,
   `step-preferences.ts` (`flowloom.steps.favourites` / `flowloom.steps.recent` via `useSyncExternalStore`),
   `history.ts` (`EditorCommand`, 200-step undo/redo), `use-editor-history.ts` (1 s edit merging),
   `use-draft-autosave.ts`, `use-run-polling.ts`, `use-expression-check.ts`, `use-expression-preview.ts`,

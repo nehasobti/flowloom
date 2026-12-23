@@ -7,6 +7,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Serializes a {@link ParameterSchema} into a JSON Schema (draft 2020-12) document with Flowloom UI
@@ -19,9 +20,7 @@ public final class ParameterSchemaJson {
   private ParameterSchemaJson() {}
 
   public static Map<String, Object> toJson(ParameterSchema schema) {
-    if (schema == null) {
-      return null;
-    }
+    Objects.requireNonNull(schema, "schema");
 
     Map<String, Object> root = new LinkedHashMap<>();
     root.put("$schema", DRAFT_2020_12);
@@ -69,6 +68,8 @@ public final class ParameterSchemaJson {
         ext.put("widget", "text");
         if (text.format() == ParameterField.TextFormat.URL) {
           ext.put("format", "url");
+        } else if (text.format() == ParameterField.TextFormat.FIELD_PATH) {
+          ext.put("format", "fieldPath");
         }
         if (text.placeholder() != null) {
           ext.put("placeholder", text.placeholder());
@@ -91,11 +92,17 @@ public final class ParameterSchemaJson {
       case ParameterField.SelectField select -> {
         prop.put("type", "string");
         prop.put("title", select.label());
-        prop.put("enum", select.options());
+        prop.put(
+            "enum", select.options().stream().map(ParameterField.SelectOption::value).toList());
         if (select.defaultValue() != null) {
           prop.put("default", select.defaultValue());
         }
         ext.put("widget", "select");
+        Map<String, Object> optionLabels = new LinkedHashMap<>();
+        for (ParameterField.SelectOption option : select.options()) {
+          optionLabels.put(option.value(), option.label());
+        }
+        ext.put("labels", Collections.unmodifiableMap(optionLabels));
         ext.put("caseInsensitive", select.caseInsensitive());
         ext.put("expressions", false);
         ext.put("messages", Map.of("invalid", select.invalidMessage()));
@@ -155,17 +162,55 @@ public final class ParameterSchemaJson {
         ext.put("expressions", false);
         ext.put("messages", Map.of("invalid", bool.invalidMessage()));
       }
+      case ParameterField.TypedMapField typedMap -> {
+        prop.put("type", "object");
+        prop.put("title", typedMap.label());
+        prop.put("additionalProperties", true);
+        ext.put("widget", "typedMap");
+        ext.put("expressions", typedMap.expressions());
+        Map<String, Object> labels = new LinkedHashMap<>();
+        labels.put("row", typedMap.rowLabel());
+        labels.put("addButton", typedMap.addButtonLabel());
+        ext.put("labels", Collections.unmodifiableMap(labels));
+        Map<String, Object> messages = new LinkedHashMap<>();
+        messages.put("emptyMap", typedMap.emptyMapMessage());
+        messages.put("emptyKey", typedMap.emptyKeyMessage());
+        messages.put("duplicateKey", typedMap.duplicateKeyMessage());
+        messages.put("rowEmptyKey", typedMap.rowEmptyKeyMessage());
+        messages.put("rowDuplicateKey", typedMap.rowDuplicateKeyMessage());
+        messages.put("invalidNumber", typedMap.invalidNumberMessage());
+        ext.put("messages", Collections.unmodifiableMap(messages));
+      }
+      case ParameterField.TypedValueField typedValue -> {
+        prop.put("title", typedValue.label());
+        ext.put("widget", "typedValue");
+        ext.put("expressions", typedValue.expressions());
+        ext.put("labels", Map.of("type", typedValue.typeLabel()));
+        if (typedValue.numberWhen() != null) {
+          ext.put("numberWhen", conditionToJson(typedValue.numberWhen()));
+        }
+        Map<String, Object> messages = new LinkedHashMap<>();
+        if (typedValue.requiredMessage() != null) {
+          messages.put("required", typedValue.requiredMessage());
+        }
+        messages.put("invalidNumber", typedValue.invalidNumberMessage());
+        ext.put("messages", Collections.unmodifiableMap(messages));
+      }
     }
 
     if (field.visibleWhen() != null) {
-      Map<String, Object> vw = new LinkedHashMap<>();
-      vw.put("field", field.visibleWhen().field());
-      vw.put("values", field.visibleWhen().values());
-      ext.put("visibleWhen", Collections.unmodifiableMap(vw));
+      ext.put("visibleWhen", conditionToJson(field.visibleWhen()));
     }
 
     prop.put("x-flowloom", Collections.unmodifiableMap(ext));
     return Collections.unmodifiableMap(prop);
+  }
+
+  private static Map<String, Object> conditionToJson(ParameterField.VisibleWhen condition) {
+    Map<String, Object> map = new LinkedHashMap<>();
+    map.put("field", condition.field());
+    map.put("values", condition.values());
+    return Collections.unmodifiableMap(map);
   }
 
   private static Map<String, Object> keyValueAdditionalProperties(ParameterField.KeyValueField kv) {
