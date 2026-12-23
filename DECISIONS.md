@@ -69,6 +69,8 @@ Command-pattern canvas undo and redo (200-step page-session history, 1-second se
 
 Server-driven node descriptors (`NodeDescriptor`, `GET /api/v1/node-types`), `localStorage` step favourites/recent, and `If`-branch Tab auto-connect are documented in [ADR 0031](docs/adr/0031-node-descriptors.md).
 
+Command palette (`Ctrl/⌘+K`), keyboard shortcuts dialog (`?`), and the single pure-TypeScript command registry are documented in [ADR 0032](docs/adr/0032-command-palette.md).
+
 ## Design choices (one line each)
 
 - Hexagonal modules (`engine-core`, `expression`, `node-sdk` free of Spring, database and HTTP code), enforced by `HexagonalArchitectureTest`, to keep the engine testable and replaceable. ADR 0001.
@@ -87,6 +89,7 @@ Server-driven node descriptors (`NodeDescriptor`, `GET /api/v1/node-types`), `lo
 - Canvas end-to-end tests wait for element positions to settle before dragging (`waitForStableBox`), because the canvas re-fits after panels open.
 - Canvas undo and redo use the command pattern in client page-session memory (200 steps, 1-second merge for same-step settings/rename edits) and save through the existing draft autosave path without backend changes. ADR 0030.
 - The Add Step panel loads step descriptors from `GET /api/v1/node-types` with no local fallback; favourites and the last 5 recent step type names are stored in `localStorage` via `useSyncExternalStore`. ADR 0031.
+- The command palette (`Ctrl/⌘+K`), shortcuts dialog (`?`), and canvas keyboard handler all read one pure-TypeScript registry (`command-registry.ts`), sharing `search-rank.ts` and `theme-preference.ts`. ADR 0032.
 
 ### Decisions that deserve an ADR but have none yet
 

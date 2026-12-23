@@ -1,3 +1,4 @@
+import { rankByLabel } from "@/lib/search-rank";
 import type { ExpressionFunctionInfo } from "@/lib/workflow-types";
 
 export const MAX_EXPRESSION_SUGGESTIONS = 20;
@@ -298,21 +299,7 @@ function filterAndRank(
   items: readonly ExpressionSuggestion[],
   prefix: string,
 ): ExpressionSuggestion[] {
-  const query = prefix.trim().toLowerCase();
-  if (query.length === 0) {
-    return items.slice(0, MAX_EXPRESSION_SUGGESTIONS);
-  }
-  const startsWith: ExpressionSuggestion[] = [];
-  const contains: ExpressionSuggestion[] = [];
-  for (const item of items) {
-    const lower = item.label.toLowerCase();
-    if (lower.startsWith(query)) {
-      startsWith.push(item);
-    } else if (lower.includes(query)) {
-      contains.push(item);
-    }
-  }
-  return [...startsWith, ...contains].slice(0, MAX_EXPRESSION_SUGGESTIONS);
+  return rankByLabel(items, prefix, (item) => item.label, MAX_EXPRESSION_SUGGESTIONS);
 }
 
 export function buildSuggestions(

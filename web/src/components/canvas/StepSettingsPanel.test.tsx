@@ -598,4 +598,90 @@ describe("StepSettingsPanel", () => {
     const valueTypeSelect = screen.getByLabelText("Value type") as HTMLSelectElement;
     expect(valueTypeSelect.value).toBe("number");
   });
+
+  it("consumes focusRequestSeq once and only focuses again on a new request", () => {
+    const node = makeNode({ id: "s1", type: "set", name: "Mark VIP" });
+    const onFocusRequestHandled = vi.fn();
+
+    const { rerender } = render(
+      <>
+        <button type="button">Outside</button>
+        <StepSettingsPanel
+          node={node}
+          allNodes={[node]}
+          editable={true}
+          focusRequestSeq={1}
+          onFocusRequestHandled={onFocusRequestHandled}
+          onClose={vi.fn()}
+          onRename={vi.fn()}
+          onUpdateParameters={vi.fn()}
+        />
+      </>,
+    );
+
+    const nameInput = screen.getByLabelText("Name");
+    const outsideBtn = screen.getByRole("button", { name: "Outside" });
+    expect(document.activeElement).toBe(nameInput);
+    expect(onFocusRequestHandled).toHaveBeenCalledWith(1);
+
+    // Move focus away; re-rendering with the same seq or 0 must not steal focus.
+    outsideBtn.focus();
+    expect(document.activeElement).toBe(outsideBtn);
+
+    rerender(
+      <>
+        <button type="button">Outside</button>
+        <StepSettingsPanel
+          node={node}
+          allNodes={[node]}
+          editable={true}
+          focusRequestSeq={1}
+          onFocusRequestHandled={onFocusRequestHandled}
+          onClose={vi.fn()}
+          onRename={vi.fn()}
+          onUpdateParameters={vi.fn()}
+        />
+      </>,
+    );
+    expect(document.activeElement).toBe(outsideBtn);
+
+    // Remounting after consumption (seq=0) must not move focus.
+    rerender(
+      <>
+        <button type="button">Outside</button>
+        <StepSettingsPanel
+          key="remounted"
+          node={node}
+          allNodes={[node]}
+          editable={true}
+          focusRequestSeq={0}
+          onFocusRequestHandled={onFocusRequestHandled}
+          onClose={vi.fn()}
+          onRename={vi.fn()}
+          onUpdateParameters={vi.fn()}
+        />
+      </>,
+    );
+    expect(document.activeElement).toBe(outsideBtn);
+
+    // A second request for the same step focuses Name again.
+    rerender(
+      <>
+        <button type="button">Outside</button>
+        <StepSettingsPanel
+          key="remounted"
+          node={node}
+          allNodes={[node]}
+          editable={true}
+          focusRequestSeq={2}
+          onFocusRequestHandled={onFocusRequestHandled}
+          onClose={vi.fn()}
+          onRename={vi.fn()}
+          onUpdateParameters={vi.fn()}
+        />
+      </>,
+    );
+    expect(document.activeElement).toBe(screen.getByLabelText("Name"));
+    expect(onFocusRequestHandled).toHaveBeenCalledWith(2);
+  });
 });

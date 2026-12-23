@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { sortRunSteps } from "@/lib/canvas/run-to-flow";
 import { useRelativeTimeTick } from "@/lib/use-relative-time-tick";
 import {
@@ -36,6 +36,8 @@ export interface RunResultsPanelProps {
   timedOut: boolean;
   selectedNodeId: string | null;
   onSelectNode: (nodeId: string) => void;
+  focusRequestSeq?: number;
+  onFocusRequestHandled?: (seq: number) => void;
 }
 
 export function RunResultsPanel({
@@ -45,8 +47,11 @@ export function RunResultsPanel({
   timedOut,
   selectedNodeId,
   onSelectNode,
+  focusRequestSeq = 0,
+  onFocusRequestHandled,
 }: RunResultsPanelProps) {
   const stepButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const lastHandledFocusSeqRef = useRef(0);
   const tickNowMs = useRelativeTimeTick();
   const effectiveNowMs = tickNowMs > 0 ? tickNowMs : undefined;
   const runDurationMs = run
@@ -63,6 +68,22 @@ export function RunResultsPanel({
     () => (run ? sortRunSteps(run.nodes) : []),
     [run],
   );
+
+  useEffect(() => {
+    if (
+      focusRequestSeq <= 0 ||
+      focusRequestSeq === lastHandledFocusSeqRef.current ||
+      !selectedNodeId
+    ) {
+      return;
+    }
+    const idx = orderedSteps.findIndex((step) => step.nodeId === selectedNodeId);
+    if (idx >= 0) {
+      lastHandledFocusSeqRef.current = focusRequestSeq;
+      stepButtonRefs.current[idx]?.focus();
+      onFocusRequestHandled?.(focusRequestSeq);
+    }
+  }, [focusRequestSeq, onFocusRequestHandled, orderedSteps, selectedNodeId]);
 
   const selectedStep = useMemo(() => {
     if (!orderedSteps.length) {

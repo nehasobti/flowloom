@@ -25,6 +25,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type DragEvent,
   type RefObject,
 } from "react";
@@ -33,6 +34,11 @@ import { getRunAction, listRunsAction, startRunAction } from "@/app/w/run-action
 import { listExpressionFunctionsAction, saveWorkflowDraftAction } from "@/app/w/workflow-actions";
 import { Button } from "@/components/Button";
 import { canConnect, isValidGraphConnection } from "@/lib/canvas/connection-rules";
+import {
+  buildEditorActions,
+  findMatchingAction,
+  type EditorActionContext,
+} from "@/lib/canvas/command-registry";
 import {
   DEFAULT_NODE_HEIGHT,
   DEFAULT_NODE_WIDTH,
@@ -67,6 +73,7 @@ import { useDraftAutosave } from "@/lib/canvas/use-draft-autosave";
 import { useEditorHistory } from "@/lib/canvas/use-editor-history";
 import { useRunPolling } from "@/lib/canvas/use-run-polling";
 import type { NodeTypeDescriptor } from "@/lib/node-types";
+import { setThemePreference } from "@/lib/theme-preference";
 import {
   hasManualTrigger as checkHasManualTrigger,
   hasRunnableTrigger as checkHasRunnableTrigger,
@@ -85,7 +92,9 @@ import type {
 import { AddStepPanel, NODE_DRAG_MIME } from "./AddStepPanel";
 import { CanvasEditorContext } from "./CanvasEditorContext";
 import { CanvasTopBar } from "./CanvasTopBar";
+import { CommandPalette } from "./CommandPalette";
 import { RunResultsPanel } from "./RunResultsPanel";
+import { ShortcutsDialog } from "./ShortcutsDialog";
 import { StepSettingsPanel } from "./StepSettingsPanel";
 import { WorkflowNodeCard } from "./WorkflowNodeCard";
 import styles from "./WorkflowCanvas.module.css";
@@ -111,6 +120,9 @@ interface CanvasControllerBridge {
   focusNode: (nodeId: string) => void;
   panIntoViewIfOffscreen: (pos: WorkflowNodePosition) => void;
   getMeasuredSizes: () => Map<string, NodeBoxSize>;
+  fitToScreen: () => void;
+  zoomIn: () => void;
+  zoomOut: () => void;
 }
 
 interface CanvasAutoFitProps {
@@ -139,6 +151,8 @@ function CanvasAutoFit({
     setViewport,
     setCenter,
     screenToFlowPosition,
+    zoomIn,
+    zoomOut,
   } = useReactFlow<FlowWorkflowNode>();
 
   useEffect(() => {
@@ -218,6 +232,15 @@ function CanvasAutoFit({
         }
         return sizes;
       },
+      fitToScreen: () => {
+        void fitView(FIT_VIEW_OPTIONS);
+      },
+      zoomIn: () => {
+        void zoomIn({ duration: 150 });
+      },
+      zoomOut: () => {
+        void zoomOut({ duration: 150 });
+      },
     };
     return () => {
       bridgeRef.current = null;
@@ -225,11 +248,14 @@ function CanvasAutoFit({
   }, [
     bridgeRef,
     containerRef,
+    fitView,
     getNodes,
     getViewport,
     screenToFlowPosition,
     setCenter,
     setViewport,
+    zoomIn,
+    zoomOut,
   ]);
 
   const fitIfAllowed = useCallback(
@@ -343,6 +369,21 @@ function CanvasAutoFit({
   return null;
 }
 
+function subscribeNoop(): () => void {
+  return () => {};
+}
+
+function getServerIsMac(): boolean {
+  return false;
+}
+
+function getClientIsMac(): boolean {
+  if (typeof navigator === "undefined") {
+    return false;
+  }
+  return /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+}
+
 export function isEditableFocusTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
     return false;
@@ -392,6 +433,16 @@ export function WorkflowCanvasView({
   const [selectedRunNodeId, setSelectedRunNodeId] = useState<string | null>(null);
   const [runPopoverOpen, setRunPopoverOpen] = useState(false);
   const [addStepOpen, setAddStepOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [stepFocusRequest, setStepFocusRequest] = useState<{
+    nodeId: string;
+    seq: number;
+  } | null>(null);
+  const stepFocusSeqRef = useRef(0);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const restoreFocusRafRef = useRef<number | null>(null);
+  const isMac = useSyncExternalStore(subscribeNoop, getClientIsMac, getServerIsMac);
   const [startingRun, setStartingRun] = useState(false);
   const [startRunError, setStartRunError] = useState<string | null>(null);
   const [showMiniMap, setShowMiniMap] = useState(false);
@@ -932,69 +983,311 @@ export function WorkflowCanvasView({
     [execute, isEditable],
   );
 
-  // Keyboard shortcuts: Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y redo, "/" or Tab opens Add step, Delete/Backspace deletes selection.
-  useEffect(() => {
+  const cancelPendingFocusRestore = useCallback(() => {
+    if (restoreFocusRafRef.current !== null) {
+      cancelAnimationFrame(restoreFocusRafRef.current);
+      restoreFocusRafRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => cancelPendingFocusRestore, [cancelPendingFocusRestore]);
+
+  const capturePreviousFocus = useCallback(() => {
+    if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+      previousFocusRef.current = document.activeElement;
+    }
+  }, []);
+
+  const restorePreviousFocus = useCallback(() => {
+    cancelPendingFocusRestore();
+    const prev = previousFocusRef.current;
+    previousFocusRef.current = null;
+    if (prev && prev.isConnected) {
+      restoreFocusRafRef.current = requestAnimationFrame(() => {
+        restoreFocusRafRef.current = null;
+        if (prev.isConnected) {
+          prev.focus();
+        }
+      });
+    }
+  }, [cancelPendingFocusRestore]);
+
+  const openCommandPalette = useCallback(() => {
+    cancelPendingFocusRestore();
+    capturePreviousFocus();
+    setAddStepOpen(false);
+    setShortcutsOpen(false);
+    setPaletteOpen(true);
+  }, [cancelPendingFocusRestore, capturePreviousFocus]);
+
+  const closeCommandPalette = useCallback(
+    (options?: { restoreFocus?: boolean }) => {
+      setPaletteOpen(false);
+      if (options?.restoreFocus !== false) {
+        restorePreviousFocus();
+      }
+    },
+    [restorePreviousFocus],
+  );
+
+  const toggleCommandPalette = useCallback(() => {
+    if (paletteOpen) {
+      closeCommandPalette({ restoreFocus: true });
+    } else {
+      openCommandPalette();
+    }
+  }, [closeCommandPalette, openCommandPalette, paletteOpen]);
+
+  const openShortcutsDialog = useCallback(() => {
+    cancelPendingFocusRestore();
+    if (!paletteOpen) {
+      capturePreviousFocus();
+    }
+    setAddStepOpen(false);
+    setPaletteOpen(false);
+    setShortcutsOpen(true);
+  }, [cancelPendingFocusRestore, capturePreviousFocus, paletteOpen]);
+
+  const closeShortcutsDialog = useCallback(() => {
+    setShortcutsOpen(false);
+    restorePreviousFocus();
+  }, [restorePreviousFocus]);
+
+  const handleStepFocusHandled = useCallback((seq: number) => {
+    setStepFocusRequest((prev) => (prev && prev.seq === seq ? null : prev));
+  }, []);
+
+  const handleOpenStep = useCallback(
+    (nodeId: string) => {
+      userMovedRef.current = true;
+      if (inRunView) {
+        setSelectedRunNodeId(nodeId);
+      } else {
+        setNodes((prev) => prev.map((n) => ({ ...n, selected: n.id === nodeId })));
+      }
+      stepFocusSeqRef.current += 1;
+      setStepFocusRequest({ nodeId, seq: stepFocusSeqRef.current });
+      bridgeRef.current?.focusNode(nodeId);
+    },
+    [inRunView, setNodes],
+  );
+
+  const handleDeleteSelection = useCallback(() => {
     if (!isEditable) {
       return;
     }
+    const selectedNodeIds = nodes.filter((n) => n.selected).map((n) => n.id);
+    const selectedEdgeKeys = edges
+      .filter((e) => e.selected)
+      .map((e) =>
+        edgeIdentityKey({
+          source: e.source,
+          sourceOutput: e.sourceHandle ?? "main",
+          target: e.target,
+        }),
+      );
+    if (selectedNodeIds.length > 0 || selectedEdgeKeys.length > 0) {
+      const command = deleteSelectionCommand(
+        draftGraphRef.current,
+        selectedNodeIds,
+        selectedEdgeKeys,
+      );
+      if (command) {
+        execute(command);
+      }
+    }
+  }, [edges, execute, isEditable, nodes]);
+
+  const handleSafeNavigate = useCallback(
+    async (href: string) => {
+      if (canRun && !inRunView) {
+        const flushed = await flushAutosave();
+        if (!flushed) {
+          showCanvasNotice("Couldn't save your latest changes. Retry saving before leaving.");
+          return;
+        }
+      }
+      router.push(href);
+    },
+    [canRun, flushAutosave, inRunView, router, showCanvasNotice],
+  );
+
+  const selectedNodeIds = useMemo(() => nodes.filter((n) => n.selected).map((n) => n.id), [nodes]);
+  const selectedEdgeKeys = useMemo(
+    () =>
+      edges
+        .filter((e) => e.selected)
+        .map((e) =>
+          edgeIdentityKey({
+            source: e.source,
+            sourceOutput: e.sourceHandle ?? "main",
+            target: e.target,
+          }),
+        ),
+    [edges],
+  );
+  const canDuplicateSelected = useMemo(() => {
+    if (!isEditable || selectedNodeIds.length !== 1) {
+      return false;
+    }
+    return duplicateNodeInGraph(draftGraph, selectedNodeIds[0]!) !== null;
+  }, [draftGraph, isEditable, selectedNodeIds]);
+
+  const canStartRun =
+    canRun &&
+    !inRunView &&
+    autosaveStatus !== "conflict" &&
+    draftErrors.length + settingsProblemsList.length === 0 &&
+    runnableTriggerPresent;
+
+  const handleFitView = useCallback(() => {
+    bridgeRef.current?.fitToScreen();
+  }, []);
+
+  const handleZoomIn = useCallback(() => {
+    userMovedRef.current = true;
+    bridgeRef.current?.zoomIn();
+  }, []);
+
+  const handleZoomOut = useCallback(() => {
+    userMovedRef.current = true;
+    bridgeRef.current?.zoomOut();
+  }, []);
+
+  const handleOpenRunPopover = useCallback(() => {
+    setStartRunError(null);
+    setRunPopoverOpen(true);
+  }, []);
+
+  const handleOpenAddStep = useCallback(() => {
+    setAddStepOpen(true);
+  }, []);
+
+  const handleNavigateWorkflows = useCallback(() => {
+    void handleSafeNavigate(`/w/${encodeURIComponent(workspaceSlug)}`);
+  }, [handleSafeNavigate, workspaceSlug]);
+
+  const handleNavigateMembers = useCallback(() => {
+    void handleSafeNavigate(`/w/${encodeURIComponent(workspaceSlug)}/members`);
+  }, [handleSafeNavigate, workspaceSlug]);
+
+  const actionContext = useMemo<EditorActionContext>(
+    () => ({
+      isEditable,
+      canRun,
+      inRunView,
+      hasTrigger: triggerPresent,
+      canStartRun,
+      canUndo,
+      canRedo,
+      selectedNodeIds,
+      selectedEdgeKeys,
+      canDuplicateSelected,
+      nodes: draftGraph.nodes,
+      nodeTypes,
+      onAddStep: handleAddStep,
+      onOpenAddStep: handleOpenAddStep,
+      onOpenStep: handleOpenStep,
+      onUndo: handleUndo,
+      onRedo: handleRedo,
+      onDuplicateNode: handleDuplicateNode,
+      onDeleteSelection: handleDeleteSelection,
+      onOpenRunPopover: handleOpenRunPopover,
+      onFitView: handleFitView,
+      onZoomIn: handleZoomIn,
+      onZoomOut: handleZoomOut,
+      onSetTheme: setThemePreference,
+      onNavigateWorkflows: handleNavigateWorkflows,
+      onNavigateMembers: handleNavigateMembers,
+      onOpenShortcuts: openShortcutsDialog,
+      onToggleCommandPalette: toggleCommandPalette,
+    }),
+    [
+      canDuplicateSelected,
+      canRedo,
+      canRun,
+      canStartRun,
+      canUndo,
+      draftGraph.nodes,
+      handleAddStep,
+      handleDeleteSelection,
+      handleDuplicateNode,
+      handleFitView,
+      handleNavigateMembers,
+      handleNavigateWorkflows,
+      handleOpenAddStep,
+      handleOpenRunPopover,
+      handleOpenStep,
+      handleRedo,
+      handleUndo,
+      handleZoomIn,
+      handleZoomOut,
+      inRunView,
+      isEditable,
+      nodeTypes,
+      openShortcutsDialog,
+      selectedEdgeKeys,
+      selectedNodeIds,
+      toggleCommandPalette,
+      triggerPresent,
+    ],
+  );
+
+  const editorActions = useMemo(
+    () =>
+      buildEditorActions({
+        canRun,
+        inRunView,
+        nodes: draftGraph.nodes,
+        nodeTypes,
+      }),
+    [canRun, draftGraph.nodes, inRunView, nodeTypes],
+  );
+
+  // Single registry-driven keyboard handler for all editor shortcuts.
+  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (isEditableFocusTarget(event.target)) {
-        return;
-      }
-      const isMod = event.ctrlKey || event.metaKey;
-      if (isMod && !event.altKey) {
-        const key = event.key.toLowerCase();
-        if (key === "z" && !event.shiftKey) {
-          event.preventDefault();
-          handleUndo();
-          return;
-        }
-        if ((key === "z" && event.shiftKey) || (key === "y" && !event.shiftKey)) {
-          event.preventDefault();
-          handleRedo();
-          return;
-        }
-      }
-      if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey) {
-        event.preventDefault();
-        setAddStepOpen(true);
-        return;
-      }
-      if (event.key === "Tab" && containerRef.current?.contains(document.activeElement)) {
-        event.preventDefault();
-        setAddStepOpen(true);
-        return;
-      }
-      if (event.key === "Delete" || event.key === "Backspace") {
-        if (addStepOpen) {
-          return;
-        }
-        const selectedNodeIds = nodes.filter((n) => n.selected).map((n) => n.id);
-        const selectedEdgeKeys = edges
-          .filter((e) => e.selected)
-          .map((e) =>
-            edgeIdentityKey({
-              source: e.source,
-              sourceOutput: e.sourceHandle ?? "main",
-              target: e.target,
-            }),
+      const matchOptions = {
+        isMac,
+        inEditable: isEditableFocusTarget(event.target),
+        canvasHasFocus: Boolean(containerRef.current?.contains(document.activeElement)),
+        addStepOpen,
+        paletteOpen,
+        shortcutsOpen,
+      };
+      const action = findMatchingAction(editorActions, event, matchOptions);
+      if (!action) {
+        if (event.repeat) {
+          const repeatedAction = findMatchingAction(
+            editorActions,
+            {
+              key: event.key,
+              ctrlKey: event.ctrlKey,
+              metaKey: event.metaKey,
+              shiftKey: event.shiftKey,
+              altKey: event.altKey,
+              repeat: false,
+            },
+            matchOptions,
           );
-        if (selectedNodeIds.length > 0 || selectedEdgeKeys.length > 0) {
-          const command = deleteSelectionCommand(
-            draftGraphRef.current,
-            selectedNodeIds,
-            selectedEdgeKeys,
-          );
-          if (command) {
+          if (repeatedAction?.shortcut?.combos.some((c) => c.mod)) {
             event.preventDefault();
-            execute(command);
           }
         }
+        return;
+      }
+      const isModShortcut = Boolean(action.shortcut?.combos.some((c) => c.mod));
+      if (action.enabled(actionContext)) {
+        event.preventDefault();
+        event.stopPropagation();
+        action.run(actionContext);
+      } else if (isModShortcut) {
+        event.preventDefault();
       }
     };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [addStepOpen, edges, execute, handleRedo, handleUndo, isEditable, nodes]);
+    document.addEventListener("keydown", handleKeyDown, true);
+    return () => document.removeEventListener("keydown", handleKeyDown, true);
+  }, [actionContext, addStepOpen, editorActions, isMac, paletteOpen, shortcutsOpen]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -1340,6 +1633,12 @@ export function WorkflowCanvasView({
             timedOut={pollTimedOut}
             selectedNodeId={selectedRunNodeId}
             onSelectNode={setSelectedRunNodeId}
+            focusRequestSeq={
+              stepFocusRequest && stepFocusRequest.nodeId === selectedRunNodeId
+                ? stepFocusRequest.seq
+                : 0
+            }
+            onFocusRequestHandled={handleStepFocusHandled}
           />
         ) : singleSelectedNode ? (
           <StepSettingsPanel
@@ -1347,6 +1646,12 @@ export function WorkflowCanvasView({
             node={singleSelectedNode}
             allNodes={draftGraph.nodes}
             editable={isEditable}
+            focusRequestSeq={
+              stepFocusRequest && stepFocusRequest.nodeId === singleSelectedNode.id
+                ? stepFocusRequest.seq
+                : 0
+            }
+            onFocusRequestHandled={handleStepFocusHandled}
             workspaceSlug={workspaceSlug}
             workflowId={workflow.id}
             graph={draftGraph}
@@ -1369,6 +1674,21 @@ export function WorkflowCanvasView({
           />
         ) : null}
       </div>
+
+      <CommandPalette
+        open={paletteOpen}
+        actions={editorActions}
+        context={actionContext}
+        isMac={isMac}
+        onClose={closeCommandPalette}
+      />
+
+      <ShortcutsDialog
+        open={shortcutsOpen}
+        actions={editorActions}
+        isMac={isMac}
+        onClose={closeShortcutsDialog}
+      />
     </div>
   );
 }

@@ -86,6 +86,8 @@ export interface StepSettingsPanelProps {
   hasSampleRunForNode?: boolean;
   sampleInput?: Record<string, unknown> | null;
   sampleOutputsByName?: ReadonlyMap<string, Record<string, unknown>> | null;
+  focusRequestSeq?: number;
+  onFocusRequestHandled?: (seq: number) => void;
 }
 
 function ExpressionBadge() {
@@ -1675,9 +1677,27 @@ function StepSettingsForm({
   hasSampleRunForNode,
   sampleInput = null,
   sampleOutputsByName = null,
+  focusRequestSeq = 0,
+  onFocusRequestHandled,
 }: StepSettingsPanelProps) {
   const nameId = useId();
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const lastHandledFocusSeqRef = useRef(0);
   const [nameInput, setNameInput] = useState<string>(node.name);
+
+  useEffect(() => {
+    if (focusRequestSeq <= 0 || focusRequestSeq === lastHandledFocusSeqRef.current) {
+      return;
+    }
+    lastHandledFocusSeqRef.current = focusRequestSeq;
+    if (editable && nameInputRef.current && !nameInputRef.current.disabled) {
+      nameInputRef.current.focus();
+    } else {
+      closeButtonRef.current?.focus();
+    }
+    onFocusRequestHandled?.(focusRequestSeq);
+  }, [editable, focusRequestSeq, onFocusRequestHandled]);
   const [nameError, setNameError] = useState<string | null>(null);
   const [childError, setChildError] = useState<string | null>(null);
 
@@ -1731,6 +1751,7 @@ function StepSettingsForm({
       <div className={styles.settingsHeader}>
         <h2 className={styles.settingsTitle}>{meta.typeLabel}</h2>
         <button
+          ref={closeButtonRef}
           type="button"
           className={styles.closeRunButton}
           onClick={onClose}
@@ -1746,6 +1767,7 @@ function StepSettingsForm({
           Name
         </label>
         <input
+          ref={nameInputRef}
           id={nameId}
           type="text"
           className={styles.settingsInput}
