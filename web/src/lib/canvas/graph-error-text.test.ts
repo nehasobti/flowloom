@@ -17,6 +17,7 @@ describe("graph-error-text", () => {
       ["TOO_LARGE", "Workflow exceeds the maximum size"],
       ["SELF_LOOP", "A step can't connect to itself"],
       ["DUPLICATE_EDGE", "These steps are already connected"],
+      ["PARAMETER_INVALID", "Step settings have a problem"],
       ["EXPRESSION_INVALID", "Expression problem"],
       ["EDGE_UNKNOWN_SOURCE", "This step has a problem"],
       ["EDGE_UNKNOWN_TARGET", "This step has a problem"],
@@ -59,5 +60,16 @@ describe("graph-error-text", () => {
       "Format Greeting: expression problem — values.out: Field 'totl' does not exist. Known fields: total",
     );
     expect(typeErrText).not.toMatch(UUID_PATTERN);
+
+    const paramErrText = formatGraphError(
+      {
+        code: "PARAMETER_INVALID",
+        nodeId: "11111111-1111-4111-8111-111111111111",
+        message: "Enter a valid http or https URL",
+      },
+      nodeNames,
+    );
+    expect(paramErrText).toBe("Format Greeting: Enter a valid http or https URL");
+    expect(paramErrText).not.toMatch(UUID_PATTERN);
   });
 });

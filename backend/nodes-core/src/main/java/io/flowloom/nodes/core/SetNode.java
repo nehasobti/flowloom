@@ -19,7 +19,8 @@ public final class SetNode implements NodeExecutor {
           "Set",
           "Set or add fields on the current item",
           NodeGroup.ACTIONS,
-          "set");
+          "set",
+          null);
 
   private static final String INVALID_PARAMETERS = "invalid_parameters";
 

@@ -6,6 +6,7 @@ import io.flowloom.node.NodeDescriptor;
 import io.flowloom.node.NodeExecutor;
 import io.flowloom.node.NodeGroup;
 import io.flowloom.node.NodeResult;
+import io.flowloom.node.ParameterSchema;
 
 public final class WebhookTriggerNode implements NodeExecutor {
 
@@ -17,7 +18,8 @@ public final class WebhookTriggerNode implements NodeExecutor {
           "Webhook",
           "Start when an external HTTP request arrives",
           NodeGroup.TRIGGERS,
-          "webhookTrigger");
+          "webhookTrigger",
+          ParameterSchema.empty());
 
   @Override
   public NodeType type() {

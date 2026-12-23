@@ -23,6 +23,8 @@ export function graphErrorText(code: string): string {
       return "A step can't connect to itself";
     case "DUPLICATE_EDGE":
       return "These steps are already connected";
+    case "PARAMETER_INVALID":
+      return "Step settings have a problem";
     case "EXPRESSION_INVALID":
     case "EXPRESSION_TYPE_ERROR":
       return "Expression problem";
@@ -35,6 +37,11 @@ export function formatGraphError(
   error: Pick<GraphErrorResponse, "code"> & Partial<Pick<GraphErrorResponse, "nodeId" | "message">>,
   nodeNames?: ReadonlyMap<string, string>,
 ): string {
+  if (error.code === "PARAMETER_INVALID") {
+    const stepName = (error.nodeId && nodeNames?.get(error.nodeId)) || "Step";
+    const detail = error.message?.trim();
+    return detail ? `${stepName}: ${detail}` : `${stepName}: step settings have a problem`;
+  }
   if (error.code === "EXPRESSION_INVALID" || error.code === "EXPRESSION_TYPE_ERROR") {
     const stepName = (error.nodeId && nodeNames?.get(error.nodeId)) || "Step";
     const detail = error.message?.trim();

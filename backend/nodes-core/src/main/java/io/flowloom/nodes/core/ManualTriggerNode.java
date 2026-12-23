@@ -6,6 +6,7 @@ import io.flowloom.node.NodeDescriptor;
 import io.flowloom.node.NodeExecutor;
 import io.flowloom.node.NodeGroup;
 import io.flowloom.node.NodeResult;
+import io.flowloom.node.ParameterSchema;
 
 public final class ManualTriggerNode implements NodeExecutor {
 
@@ -17,7 +18,8 @@ public final class ManualTriggerNode implements NodeExecutor {
           "Manual trigger",
           "Run this workflow on demand with test data",
           NodeGroup.TRIGGERS,
-          "manualTrigger");
+          "manualTrigger",
+          ParameterSchema.empty("Runs when you press Run. No settings needed."));
 
   @Override
   public NodeType type() {

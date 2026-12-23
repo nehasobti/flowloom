@@ -6,8 +6,8 @@ and `docs/adr/` hold the reasons behind choices. Last updated: 2026-12-23.
 ## Current state
 
 - **Current phase:** Phase 5, Editor complete.
-- **Last completed task:** Task 33, command palette and shortcuts + Fix 1 & Fix 2 (2026-12-23; pending review and merge).
-- **Next task:** Task 34, Settings forms from node schemas (part 1) (see Remaining tasks below).
+- **Last completed task:** Task 34, Settings forms from node schemas (part 1) (2026-12-23; pending review and merge).
+- **Next task:** Task 35, Settings forms from node schemas (part 2) (see Remaining tasks below).
 - **Working method:** one small task at a time. The lead writes the task, the developer builds it, the
   lead reviews the real diff and runs every check plus a real browser run, the owner runs all git and
   deploy commands. Every task must change something visible in the app (rule since 2026-12-18).
@@ -32,7 +32,7 @@ Task numbers before 23 are not certain in this file; from Task 23 on, Task N = P
 | 26 | Resolve `{{ }}` expressions in step settings when steps run | #25 | `backend/app-worker/.../worker/ParameterResolver.java`, `WorkerRunner.java`, `LoadedJobContext.java`, `persistence/.../run/JdbcJobQueue.java` (loads earlier step outputs), `web/src/lib/canvas/step-settings.ts` (unclosed-expression check, fx badge), `web/e2e/phase4-expressions.spec.ts`, ADR 0025 |
 | 27 | Check expressions while typing and when saving | #26 | `backend/app-api/.../expression/ExpressionController.java` (`POST /api/v1/expressions/validate`), `security/.../workflow/ExpressionParameterValidator.java`, `WorkflowValidation.java`, `GraphErrorCode.EXPRESSION_INVALID`, `web/src/lib/canvas/use-expression-check.ts`, `web/src/components/canvas/ExpressionErrorHint.tsx`, `web/e2e/phase4-expression-errors.spec.ts`, ADR 0026. Fix 1 and Fix 2: `web/e2e/phase3-editor.spec.ts` `waitForStableBox` (flaky handle drag) |
 | 28 | Suggest functions, step names and fields while typing | #27 | `GET /api/v1/expressions/functions` in `ExpressionController.java`, `FunctionDocsGenerator.formatSignatureLine` (made public), `web/src/lib/canvas/expression-suggest.ts`, `web/src/components/canvas/ExpressionSuggestions.tsx` (`ExpressionInput` combobox), `web/e2e/phase4-expression-suggest.spec.ts`, ADR 0027 |
-| 30 | Type checker: wrong fields, wrong function arguments, unknown functions and steps | (pending) | `backend/expression/.../types/` (`Type`, `TypeEnvironment`, `TypeDiagnostic`, `TypeChecker`), `security/.../workflow/StepOutputTypes.java`, `ExpressionParameterValidator.java` (adds `EXPRESSION_TYPE_ERROR`), `app-api/.../expression/WorkflowExpressionController.java` (`POST /api/v1/workspaces/{ws}/workflows/{wf}/expressions/check`), `StrictWorkflowDraftParser.parseGraph`, `web/src/lib/canvas/use-expression-check.ts` (uses the draft graph), `web/e2e/phase4-type-check.spec.ts`, ADR 0029. `security` now exposes `:expression` as `api` |
+| 30 | Type checker: wrong fields, wrong function arguments, unknown functions and steps | #29 | `backend/expression/.../types/` (`Type`, `TypeEnvironment`, `TypeDiagnostic`, `TypeChecker`), `security/.../workflow/StepOutputTypes.java`, `ExpressionParameterValidator.java` (adds `EXPRESSION_TYPE_ERROR`), `app-api/.../expression/WorkflowExpressionController.java` (`POST /api/v1/workspaces/{ws}/workflows/{wf}/expressions/check`), `StrictWorkflowDraftParser.parseGraph`, `web/src/lib/canvas/use-expression-check.ts` (uses the draft graph), `web/e2e/phase4-type-check.spec.ts`, ADR 0029. `security` now exposes `:expression` as `api` |
 | 29 | Live preview of expressions from the last run (+ `.json` after a step name, If Number type remembered) | #28 | `backend/expression/.../template/TemplateResolver.java` (shared by worker and API), `RunController.java` (`POST .../runs/{runId}/preview`), `web/src/lib/canvas/use-expression-preview.ts`, `web/src/components/canvas/ExpressionPreview.tsx`, `web/e2e/phase4-expression-preview.spec.ts`, ADR 0028 |
 
 ## Completed tasks in the current phase (Phase 5)
@@ -41,7 +41,8 @@ Task numbers before 23 are not certain in this file; from Task 23 on, Task N = P
 | --- | --- | --- | --- |
 | 31 | Undo and redo | #30 | `web/src/lib/canvas/history.ts` (incl. `renameStepCommand`), `web/src/lib/canvas/use-editor-history.ts`, `web/src/lib/canvas/editor-commands.ts`, `web/src/lib/canvas/step-settings.ts`, `web/src/components/canvas/WorkflowCanvasView.tsx`, `web/src/components/canvas/CanvasTopBar.tsx`, `web/e2e/phase5-undo.spec.ts`, ADR 0030. Fix 1: trim step names on rename (`renameStepCommand`) and remove unused graph mutation helpers |
 | 32 | Step list from the server, recent and favourites | #31 | `backend/node-sdk/.../node/NodeDescriptor.java`, `NodeGroup.java`, `nodes-core/.../CoreNodes.java` (`descriptors()`), `app-api/.../node/NodeTypeController.java` (`GET /api/v1/node-types`), `web/src/lib/node-types.ts`, `web/src/app/w/node-type-actions.ts`, `web/src/lib/canvas/step-preferences.ts`, `web/src/components/canvas/AddStepPanel.tsx`, `WorkflowCanvasView.tsx`, `web/e2e/phase5-node-panel.spec.ts`, ADR 0031. Fix 1: keep search box fixed at 2rem while only `.addStepList` scrolls, scroll highlighted row into view on arrow nav, move focus to search when removing a favourite, block Delete/Backspace while panel is open, and manage Retry/search focus on error/load |
-| 33 | Command palette and shortcuts | (pending) | `web/src/lib/search-rank.ts`, `web/src/lib/theme-preference.ts`, `web/src/lib/canvas/command-registry.ts`, `web/src/components/canvas/CommandPalette.tsx`, `web/src/components/canvas/ShortcutsDialog.tsx`, `web/src/components/ThemeToggle.tsx`, `web/src/components/canvas/WorkflowCanvasView.tsx`, `web/e2e/phase5-palette.spec.ts`, ADR 0032. Fix 1: modal backdrop z-index (`var(--z-modal)`), capture-phase Escape/Tab isolation, focus retention on clicks inside modals (and cancel pending focus-restore RAF on reopen), preserve pre-palette focus across palette -> shortcuts -> Escape, `"Open <step>"` focus handoff to StepSettingsPanel/RunResultsPanel, and best-match group ordering for non-empty search queries. Fix 2: one-shot consumption of `"Open <step>"` focus requests (`onFocusRequestHandled`), stop modal `mousedown` propagation to document outside-click listeners behind modals, and ignore `event.repeat` for `Ctrl/Cmd+K` and `?` (while undo/redo keep repeating) |
+| 33 | Command palette and shortcuts | #32 | `web/src/lib/search-rank.ts`, `web/src/lib/theme-preference.ts`, `web/src/lib/canvas/command-registry.ts`, `web/src/components/canvas/CommandPalette.tsx`, `web/src/components/canvas/ShortcutsDialog.tsx`, `web/src/components/ThemeToggle.tsx`, `web/src/components/canvas/WorkflowCanvasView.tsx`, `web/e2e/phase5-palette.spec.ts`, ADR 0032. Fix 1: modal backdrop z-index (`var(--z-modal)`), capture-phase Escape/Tab isolation, focus retention on clicks inside modals (and cancel pending focus-restore RAF on reopen), preserve pre-palette focus across palette -> shortcuts -> Escape, `"Open <step>"` focus handoff to StepSettingsPanel/RunResultsPanel, and best-match group ordering for non-empty search queries. Fix 2: one-shot consumption of `"Open <step>"` focus requests (`onFocusRequestHandled`), stop modal `mousedown` propagation to document outside-click listeners behind modals, and ignore `event.repeat` for `Ctrl/Cmd+K` and `?` (while undo/redo keep repeating) |
+| 34 | Settings forms from node schemas (part 1) | (pending) | `backend/node-sdk/.../node/ParameterSchema.java`, `ParameterField.java`, `ParameterProblem.java`, `ParameterValidator.java`, `NodeDescriptor.java`, `backend/nodes-core/.../HttpRequestNode.java` (+ Manual/Webhook/Set/If descriptors & `http-request-parameter-cases.json`), `backend/engine-core/.../GraphErrorCode.java` (`PARAMETER_INVALID`), `backend/security/.../workflow/NodeParameterValidator.java`, `WorkflowValidation.java`, `backend/app-api/.../node/ParameterSchemaJson.java`, `NodeTypeResponse.java`, `web/src/lib/canvas/parameter-schema.ts`, `web/src/components/canvas/SchemaForm.tsx`, `StepSettingsPanel.tsx`, `WorkflowCanvasView.tsx`, `web/e2e/phase5-schema-forms.spec.ts`, ADR 0033 |
 
 Phase 3 tasks for reference: 21 workflows page and canvas (#20), 22 run view (#21), 23 canvas editing
 (#22), 24 step settings panel (#23), 25 webhook address (#24). The numbers for 21 and 22: UNVERIFIED – check.
@@ -52,7 +53,6 @@ Phase 4 has no remaining tasks. Phase 5 (Editor complete) tasks, in order:
 
 | Task | Name | Goal |
 | --- | --- | --- |
-| 34 | Settings forms from node schemas (part 1) | Steps publish parameter schemas; Manual, Webhook and HTTP request settings are drawn from them; the server reports wrong settings as problems. |
 | 35 | Settings forms from node schemas (part 2) | Set and If settings are drawn from schemas too; the hand-built forms and copied rules are removed. |
 | 36 | Data panel | The settings drawer shows the step's input and output as table, JSON or field list; drag a field into a setting to insert its expression. |
 | 37 | Expression editor complete | Field suggestions without a run, function signature help while typing, and a larger expression editor window. |
@@ -72,18 +72,19 @@ Backend (paths under `backend/`):
 
 - Graph: `engine-core/src/main/java/io/flowloom/engine/graph/WorkflowGraph.java`, `NodeType.java`,
   `GraphValidator.java` (names trimmed, ≤100 code points, unique case-insensitive), `GraphError.java`,
-  `GraphErrorCode.java` (incl. `EXPRESSION_INVALID`, `EXPRESSION_TYPE_ERROR`).
+  `GraphErrorCode.java` (incl. `PARAMETER_INVALID`, `EXPRESSION_INVALID`, `EXPRESSION_TYPE_ERROR`).
 - Module rules: `engine-core/src/test/java/io/flowloom/engine/graph/HexagonalArchitectureTest.java`
   (domain modules `engine-core`, `expression`, `node-sdk` must not import Spring, database or HTTP code).
 - Nodes: `node-sdk/src/main/java/io/flowloom/node/NodeExecutor.java`, `NodeDescriptor.java`,
-  `NodeGroup.java`, `NodeContext.java`, `NodeResult.java`, `HttpTransport.java`; implementations and
-  `DESCRIPTOR` constants in `nodes-core/src/main/java/io/flowloom/nodes/core/`
+  `NodeGroup.java`, `ParameterSchema.java`, `ParameterField.java`, `ParameterProblem.java`,
+  `ParameterValidator.java`, `NodeContext.java`, `NodeResult.java`, `HttpTransport.java`;
+  implementations and `DESCRIPTOR` constants in `nodes-core/src/main/java/io/flowloom/nodes/core/`
   (`ManualTriggerNode`, `WebhookTriggerNode` → `{body, query, headers}`, `SetNode`, `IfNode`,
   `HttpRequestNode` → `{statusCode, headers, body}`), catalog via `CoreNodes.descriptors()` and
-  `GET /api/v1/node-types`.
+  `GET /api/v1/node-types` (JSON Schema draft 2020-12 `parameters` via `ParameterSchemaJson`).
 - Validation entry point for save, manual run and webhook run:
-  `security/src/main/java/io/flowloom/security/workflow/WorkflowValidation.java` (graph errors +
-  `ExpressionParameterValidator`). Use it, not `GraphValidator` directly.
+  `security/src/main/java/io/flowloom/security/workflow/WorkflowValidation.java` (graph errors, then
+  `NodeParameterValidator`, then `ExpressionParameterValidator`). Use it, not `GraphValidator` directly.
 - Services: `security/.../workflow/WorkflowService.java`, `security/.../run/RunService.java`
   (`startManualRun`, `getRun`; manual run falls back to a webhook run when only a webhook trigger
   exists), `security/.../webhook/WebhookService.java` (token stored as SHA-256; URL shown once).
@@ -110,11 +111,13 @@ Web (paths under `web/src/`):
   origin; HttpOnly access-token cookie).
 - Types: `lib/workflow-types.ts`, `lib/run-types.ts`, `lib/node-types.ts`.
 - Canvas: `components/canvas/WorkflowCanvasView.tsx` (state, autosave, active run, sample run),
-  `CommandPalette.tsx`, `ShortcutsDialog.tsx`, `StepSettingsPanel.tsx`, `ExpressionSuggestions.tsx`,
-  `ExpressionErrorHint.tsx`, `ExpressionPreview.tsx`, `RunResultsPanel.tsx`, `TestDataPopover.tsx`.
+  `CommandPalette.tsx`, `ShortcutsDialog.tsx`, `StepSettingsPanel.tsx`, `SchemaForm.tsx`,
+  `ExpressionSuggestions.tsx`, `ExpressionErrorHint.tsx`, `ExpressionPreview.tsx`,
+  `RunResultsPanel.tsx`, `TestDataPopover.tsx`.
 - Logic: `lib/search-rank.ts`, `lib/theme-preference.ts`, `lib/canvas/command-registry.ts`
-  (`buildEditorActions`, `findMatchingAction`, `formatShortcutCombos`), `lib/canvas/step-settings.ts`,
-  `connection-rules.ts`, `editor-commands.ts`,
+  (`buildEditorActions`, `findMatchingAction`, `formatShortcutCombos`), `lib/canvas/parameter-schema.ts`
+  (`parseParameterSchema`, `validateParameters`), `lib/canvas/step-settings.ts`
+  (`dedupeServerParameterErrors`), `connection-rules.ts`, `editor-commands.ts`,
   `step-preferences.ts` (`flowloom.steps.favourites` / `flowloom.steps.recent` via `useSyncExternalStore`),
   `history.ts` (`EditorCommand`, 200-step undo/redo), `use-editor-history.ts` (1 s edit merging),
   `use-draft-autosave.ts`, `use-run-polling.ts`, `use-expression-check.ts`, `use-expression-preview.ts`,
@@ -154,3 +157,4 @@ Web (paths under `web/src/`):
 - End-to-end tests that drag on the canvas must wait for positions to settle (`waitForStableBox` in
   `web/e2e/phase3-editor.spec.ts`).
 - Small UI gaps were fixed in Task 29 (If Number type, `.json` suggestion). No skipped tests are known.
+- The test data box does not close when the user clicks the empty canvas.

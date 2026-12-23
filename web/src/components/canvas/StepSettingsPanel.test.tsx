@@ -1,9 +1,18 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CreateWebhookActionResult, ListWebhooksActionResult } from "@/app/w/workflow-actions";
+import { parseParameterSchema, type ParameterSchema } from "@/lib/canvas/parameter-schema";
+import { SAMPLE_HTTP_SCHEMA_JSON } from "@/lib/canvas/parameter-schema.test";
 import type { WorkflowNode } from "@/lib/workflow-types";
 import { StepSettingsPanel } from "./StepSettingsPanel";
 import { isEditableFocusTarget } from "./WorkflowCanvasView";
+
+const MANUAL_SCHEMA: ParameterSchema = {
+  note: "Runs when you press Run. No settings needed.",
+  fields: [],
+};
+const WEBHOOK_SCHEMA: ParameterSchema = { note: null, fields: [] };
+const HTTP_SCHEMA = parseParameterSchema(SAMPLE_HTTP_SCHEMA_JSON)!;
 
 afterEach(cleanup);
 
@@ -26,6 +35,7 @@ describe("StepSettingsPanel", () => {
         node={manual}
         allNodes={[manual]}
         editable={true}
+        parameterSchema={MANUAL_SCHEMA}
         onClose={vi.fn()}
         onRename={vi.fn()}
         onUpdateParameters={vi.fn()}
@@ -39,6 +49,7 @@ describe("StepSettingsPanel", () => {
         node={webhook}
         allNodes={[webhook]}
         editable={true}
+        parameterSchema={WEBHOOK_SCHEMA}
         onClose={vi.fn()}
         onRename={vi.fn()}
         onUpdateParameters={vi.fn()}
@@ -132,6 +143,7 @@ describe("StepSettingsPanel", () => {
         node={httpNode}
         allNodes={[httpNode]}
         editable={true}
+        parameterSchema={HTTP_SCHEMA}
         onClose={vi.fn()}
         onRename={vi.fn()}
         onUpdateParameters={onUpdateParameters}
@@ -268,6 +280,7 @@ describe("StepSettingsPanel", () => {
         node={httpNode}
         allNodes={[httpNode]}
         editable={true}
+        parameterSchema={HTTP_SCHEMA}
         onClose={vi.fn()}
         onRename={vi.fn()}
         onUpdateParameters={onUpdateParameters}
@@ -346,6 +359,7 @@ describe("StepSettingsPanel", () => {
         node={webhook}
         allNodes={[webhook]}
         editable={true}
+        parameterSchema={WEBHOOK_SCHEMA}
         workspaceSlug="acme"
         workflowId="00000000-0000-0000-0000-000000000001"
         onClose={vi.fn()}
@@ -374,6 +388,7 @@ describe("StepSettingsPanel", () => {
         node={webhook}
         allNodes={[webhook]}
         editable={true}
+        parameterSchema={WEBHOOK_SCHEMA}
         workspaceSlug="acme"
         workflowId="00000000-0000-0000-0000-000000000001"
         onClose={vi.fn()}
@@ -414,6 +429,7 @@ describe("StepSettingsPanel", () => {
         node={webhook}
         allNodes={[webhook]}
         editable={true}
+        parameterSchema={WEBHOOK_SCHEMA}
         workspaceSlug="acme"
         workflowId="00000000-0000-0000-0000-000000000001"
         onClose={vi.fn()}
@@ -443,6 +459,7 @@ describe("StepSettingsPanel", () => {
         node={webhook}
         allNodes={[webhook]}
         editable={false}
+        parameterSchema={WEBHOOK_SCHEMA}
         workspaceSlug="acme"
         workflowId="00000000-0000-0000-0000-000000000001"
         onClose={vi.fn()}
@@ -467,6 +484,7 @@ describe("StepSettingsPanel", () => {
         node={webhook}
         allNodes={[webhook]}
         editable={true}
+        parameterSchema={WEBHOOK_SCHEMA}
         workspaceSlug="acme"
         workflowId="00000000-0000-0000-0000-000000000001"
         onClose={vi.fn()}

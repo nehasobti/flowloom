@@ -3,6 +3,7 @@ package io.flowloom.api.node;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.flowloom.api.auth.LoginResponse;
@@ -88,11 +89,18 @@ class NodeTypeControllerTest {
     assertTrue(manual.trigger());
     assertEquals(0, manual.inputs());
     assertEquals(List.of("main"), manual.outputs());
+    assertNotNull(manual.parameters());
+    assertEquals(ParameterSchemaJson.DRAFT_2020_12, manual.parameters().get("$schema"));
 
     NodeTypeResponse webhook = response.nodeTypes().get(1);
     assertEquals("Webhook trigger", webhook.label());
     assertEquals("Webhook", webhook.defaultName());
     assertTrue(webhook.trigger());
+    assertNotNull(webhook.parameters());
+
+    NodeTypeResponse setNode = response.nodeTypes().get(2);
+    assertEquals("set", setNode.type());
+    assertNull(setNode.parameters());
 
     NodeTypeResponse ifNode = response.nodeTypes().get(3);
     assertEquals("if", ifNode.type());
@@ -100,6 +108,12 @@ class NodeTypeControllerTest {
     assertFalse(ifNode.trigger());
     assertEquals(1, ifNode.inputs());
     assertEquals(List.of("true", "false"), ifNode.outputs());
+    assertNull(ifNode.parameters());
+
+    NodeTypeResponse httpNode = response.nodeTypes().get(4);
+    assertEquals("httpRequest", httpNode.type());
+    assertNotNull(httpNode.parameters());
+    assertEquals(List.of("url"), httpNode.parameters().get("required"));
   }
 
   private LoginResponse signUpAndLogin(String email, String displayName) {

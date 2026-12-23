@@ -22,7 +22,8 @@ public final class IfNode implements NodeExecutor {
           "If",
           "Branch into true or false paths by a condition",
           NodeGroup.ACTIONS,
-          "if");
+          "if",
+          null);
 
   private static final String INVALID_PARAMETERS = "invalid_parameters";
   private static final Set<String> VALID_OPERATORS =

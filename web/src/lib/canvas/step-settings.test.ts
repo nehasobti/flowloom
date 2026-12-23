@@ -6,13 +6,15 @@ import {
   hasUnclosedExpression,
   inferValueKind,
   isSingleExpression,
-  parseTimeoutSeconds,
   parseTypedValue,
-  timeoutMsToSeconds,
   validateNodeName,
   validateStepSettings,
 } from "@/lib/canvas/step-settings";
+import { parseParameterSchema } from "@/lib/canvas/parameter-schema";
+import { SAMPLE_HTTP_SCHEMA_JSON } from "@/lib/canvas/parameter-schema.test";
 import type { WorkflowGraph } from "@/lib/workflow-types";
+
+const HTTP_SCHEMA = parseParameterSchema(SAMPLE_HTTP_SCHEMA_JSON)!;
 
 const SAMPLE_GRAPH: WorkflowGraph = {
   nodes: [
@@ -60,13 +62,6 @@ describe("step-settings", () => {
     expect(parseTypedValue("abc", "number")).toEqual({ ok: false, error: "Enter a number" });
     expect(parseTypedValue("true", "boolean")).toEqual({ ok: true, value: true });
     expect(parseTypedValue("hello", "text")).toEqual({ ok: true, value: "hello" });
-
-    expect(timeoutMsToSeconds(15_000)).toBe("15");
-    expect(timeoutMsToSeconds(undefined)).toBe("10");
-    expect(parseTimeoutSeconds("12")).toEqual({ ok: true, timeoutMs: 12_000 });
-    expect(parseTimeoutSeconds("0").ok).toBe(false);
-    expect(parseTimeoutSeconds("31").ok).toBe(false);
-    expect(parseTimeoutSeconds("2.5").ok).toBe(false);
   });
 
   it("validates trigger and Set settings", () => {
@@ -106,57 +101,84 @@ describe("step-settings", () => {
   });
 
   it("validates HTTP request settings (method, url, credentials, headers, query, body, timeout, redirects)", () => {
-    expect(validateStepSettings("httpRequest", { method: "GET", url: "" }).url).toBe("Enter a URL");
-    expect(validateStepSettings("httpRequest", { method: "GET", url: "not a url" }).url).toBe(
-      "Enter a valid http or https URL",
+    expect(validateStepSettings("httpRequest", { method: "GET", url: "" }, HTTP_SCHEMA).url).toBe(
+      "Enter a URL",
     );
     expect(
-      validateStepSettings("httpRequest", { method: "GET", url: "ftp://example.com" }).url,
+      validateStepSettings("httpRequest", { method: "GET", url: "not a url" }, HTTP_SCHEMA).url,
     ).toBe("Enter a valid http or https URL");
     expect(
-      validateStepSettings("httpRequest", {
-        method: "GET",
-        url: "https://user:pass@example.com/api",
-      }).url,
+      validateStepSettings("httpRequest", { method: "GET", url: "ftp://example.com" }, HTTP_SCHEMA)
+        .url,
+    ).toBe("Enter a valid http or https URL");
+    expect(
+      validateStepSettings(
+        "httpRequest",
+        {
+          method: "GET",
+          url: "https://user:pass@example.com/api",
+        },
+        HTTP_SCHEMA,
+      ).url,
     ).toBe("URL cannot include a username or password");
     expect(
-      validateStepSettings("httpRequest", {
-        method: "GET",
-        url: "https://example.com",
-        body: { a: 1 },
-      }).body,
+      validateStepSettings(
+        "httpRequest",
+        {
+          method: "GET",
+          url: "https://example.com",
+          body: { a: 1 },
+        },
+        HTTP_SCHEMA,
+      ).body,
     ).toBe("Body is only allowed for POST, PUT, or PATCH");
     expect(
-      validateStepSettings("httpRequest", {
-        method: "POST",
-        url: "https://example.com",
-        headers: { "": "val" },
-      }).headers,
+      validateStepSettings(
+        "httpRequest",
+        {
+          method: "POST",
+          url: "https://example.com",
+          headers: { "": "val" },
+        },
+        HTTP_SCHEMA,
+      ).headers,
     ).toBe("Every header needs a name");
     expect(
-      validateStepSettings("httpRequest", {
-        method: "POST",
-        url: "https://example.com",
-        query: { " ": "1" },
-      }).query,
+      validateStepSettings(
+        "httpRequest",
+        {
+          method: "POST",
+          url: "https://example.com",
+          query: { " ": "1" },
+        },
+        HTTP_SCHEMA,
+      ).query,
     ).toBe("Every query parameter needs a name");
     expect(
-      validateStepSettings("httpRequest", {
-        method: "POST",
-        url: "https://example.com",
-        timeoutMs: 31_000,
-      }).timeoutMs,
+      validateStepSettings(
+        "httpRequest",
+        {
+          method: "POST",
+          url: "https://example.com",
+          timeoutMs: 31_000,
+        },
+        HTTP_SCHEMA,
+      ).timeoutMs,
     ).toBe("Timeout must be between 1 and 30 seconds");
     expect(
-      validateStepSettings("httpRequest", {
-        method: "POST",
-        url: "https://example.com",
-        headers: { Accept: "application/json" },
-        query: { page: "1" },
-        body: { ok: true },
-        timeoutMs: 10_000,
-        followRedirects: true,
-      }),
+      validateStepSettings(
+        "httpRequest",
+        {
+          method: "POST",
+          url: "https://example.com",
+          headers: { Accept: "application/json" },
+          query: { page: "1" },
+          body: { ok: true },
+          timeoutMs: 10_000,
+          followRedirects: true,
+        },
+        HTTP_SCHEMA,
+      ),
     ).toEqual({});
   });
 
@@ -221,18 +243,26 @@ describe("step-settings", () => {
       }).values,
     ).toBe("Close the expression with }}");
     expect(
-      validateStepSettings("httpRequest", {
-        method: "POST",
-        url: "https://api.example.com/users/{{ $json.id }}",
-        headers: { Authorization: "Bearer {{ $json.tok" },
-      }).headers,
+      validateStepSettings(
+        "httpRequest",
+        {
+          method: "POST",
+          url: "https://api.example.com/users/{{ $json.id }}",
+          headers: { Authorization: "Bearer {{ $json.tok" },
+        },
+        HTTP_SCHEMA,
+      ).headers,
     ).toBe("Close the expression with }}");
     expect(
-      validateStepSettings("httpRequest", {
-        method: "POST",
-        url: "https://api.example.com/{{ $json.id }}",
-        body: { nested: ["{{ $json.x"] },
-      }).body,
+      validateStepSettings(
+        "httpRequest",
+        {
+          method: "POST",
+          url: "https://api.example.com/{{ $json.id }}",
+          body: { nested: ["{{ $json.x"] },
+        },
+        HTTP_SCHEMA,
+      ).body,
     ).toBe("Close the expression with }}");
   });
 });

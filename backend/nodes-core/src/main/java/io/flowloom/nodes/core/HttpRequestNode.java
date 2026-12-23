@@ -9,17 +9,111 @@ import io.flowloom.node.NodeDescriptor;
 import io.flowloom.node.NodeExecutor;
 import io.flowloom.node.NodeGroup;
 import io.flowloom.node.NodeResult;
+import io.flowloom.node.ParameterField;
+import io.flowloom.node.ParameterSchema;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
 public final class HttpRequestNode implements NodeExecutor {
+
+  private static final String INVALID_PARAMETERS = "invalid_parameters";
+  private static final List<String> ALLOWED_METHODS =
+      List.of("GET", "POST", "PUT", "PATCH", "DELETE");
+  private static final List<String> BODY_METHODS = List.of("POST", "PUT", "PATCH");
+  private static final int DEFAULT_TIMEOUT_MS = 10_000;
+  private static final int MIN_TIMEOUT_MS = 1;
+  private static final int MAX_TIMEOUT_MS = 30_000;
+
+  public static final ParameterSchema PARAMETERS =
+      new ParameterSchema(
+          null,
+          List.of(
+              new ParameterField.SelectField(
+                  "method",
+                  "Method",
+                  false,
+                  null,
+                  "GET",
+                  ALLOWED_METHODS,
+                  true,
+                  "Choose a valid HTTP method"),
+              new ParameterField.TextField(
+                  "url",
+                  "URL",
+                  true,
+                  null,
+                  "",
+                  "https://api.example.com/items",
+                  ParameterField.TextFormat.URL,
+                  true,
+                  "Enter a URL",
+                  "Enter a valid http or https URL",
+                  "URL cannot include a username or password"),
+              new ParameterField.KeyValueField(
+                  "headers",
+                  "Headers",
+                  false,
+                  null,
+                  Set.of(ParameterField.KeyValueType.STRING),
+                  true,
+                  "header",
+                  "+ Add header",
+                  "Headers must be key-value pairs",
+                  "Every header needs a name",
+                  "Duplicate header name",
+                  "Header values must be text"),
+              new ParameterField.KeyValueField(
+                  "query",
+                  "Query parameters",
+                  false,
+                  null,
+                  Set.of(
+                      ParameterField.KeyValueType.STRING,
+                      ParameterField.KeyValueType.NUMBER,
+                      ParameterField.KeyValueType.BOOLEAN),
+                  true,
+                  "query",
+                  "+ Add query",
+                  "Query parameters must be key-value pairs",
+                  "Every query parameter needs a name",
+                  "Duplicate query parameter name",
+                  "Query values must be text, number, or true/false"),
+              new ParameterField.JsonField(
+                  "body",
+                  "Body (JSON)",
+                  false,
+                  new ParameterField.VisibleWhen("method", BODY_METHODS),
+                  "{\"key\": \"value\"}",
+                  true,
+                  "Enter valid JSON",
+                  "Body is only allowed for POST, PUT, or PATCH"),
+              new ParameterField.DurationField(
+                  "timeoutMs",
+                  "Timeout (seconds)",
+                  false,
+                  null,
+                  DEFAULT_TIMEOUT_MS,
+                  MIN_TIMEOUT_MS,
+                  MAX_TIMEOUT_MS,
+                  1,
+                  MAX_TIMEOUT_MS / 1000,
+                  "Timeout must be between 1 and 30 seconds",
+                  "Enter a whole number from 1 to 30"),
+              new ParameterField.BooleanField(
+                  "followRedirects",
+                  "Follow redirects",
+                  false,
+                  null,
+                  true,
+                  "Must be true or false")));
 
   public static final NodeDescriptor DESCRIPTOR =
       new NodeDescriptor(
@@ -29,14 +123,8 @@ public final class HttpRequestNode implements NodeExecutor {
           "HTTP request",
           "Call an external HTTP endpoint",
           NodeGroup.ACTIONS,
-          "httpRequest");
-
-  private static final String INVALID_PARAMETERS = "invalid_parameters";
-  private static final Set<String> ALLOWED_METHODS =
-      Set.of("GET", "POST", "PUT", "PATCH", "DELETE");
-  private static final Set<String> BODY_METHODS = Set.of("POST", "PUT", "PATCH");
-  private static final int DEFAULT_TIMEOUT_MS = 10_000;
-  private static final int MAX_TIMEOUT_MS = 30_000;
+          "httpRequest",
+          PARAMETERS);
 
   @Override
   public NodeType type() {
@@ -169,7 +257,7 @@ public final class HttpRequestNode implements NodeExecutor {
         return invalid("Parameter 'timeoutMs' must be an integer between 1 and 30000");
       }
       long val = n.longValue();
-      if (val < 1 || val > MAX_TIMEOUT_MS) {
+      if (val < MIN_TIMEOUT_MS || val > MAX_TIMEOUT_MS) {
         return invalid("Parameter 'timeoutMs' must be between 1 and 30000");
       }
       timeoutMs = (int) val;

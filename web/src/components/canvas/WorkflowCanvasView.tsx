@@ -68,7 +68,8 @@ import {
 import { graphToFlow, NODE_TYPE_META, type FlowWorkflowNode } from "@/lib/canvas/graph-to-flow";
 import { applyRunToFlow } from "@/lib/canvas/run-to-flow";
 import { recordRecentStep } from "@/lib/canvas/step-preferences";
-import { collectSettingsProblems } from "@/lib/canvas/step-settings";
+import { collectSettingsProblems, dedupeServerParameterErrors } from "@/lib/canvas/step-settings";
+import type { ParameterSchema } from "@/lib/canvas/parameter-schema";
 import { useDraftAutosave } from "@/lib/canvas/use-draft-autosave";
 import { useEditorHistory } from "@/lib/canvas/use-editor-history";
 import { useRunPolling } from "@/lib/canvas/use-run-polling";
@@ -554,9 +555,20 @@ export function WorkflowCanvasView({
     redo: redoHistoryCommand,
   } = useEditorHistory();
 
-  const baseFlow = useMemo(() => graphToFlow(draftGraph, draftErrors), [draftErrors, draftGraph]);
+  const schemasByType = useMemo(() => {
+    const map = new Map<WorkflowNodeType, ParameterSchema>();
+    if (nodeTypes) {
+      for (const desc of nodeTypes) {
+        if (desc.parameters) {
+          map.set(desc.type, desc.parameters);
+        }
+      }
+    }
+    return map;
+  }, [nodeTypes]);
+
   const settingsProblemsMap = useMemo(() => {
-    const map = collectSettingsProblems(draftGraph.nodes);
+    const map = collectSettingsProblems(draftGraph.nodes, schemasByType);
     if (!inRunView && panelFormError) {
       const targetNode = draftGraph.nodes.find((n) => n.id === panelFormError.nodeId);
       if (targetNode && !map.has(panelFormError.nodeId)) {
@@ -569,10 +581,18 @@ export function WorkflowCanvasView({
       }
     }
     return map;
-  }, [draftGraph.nodes, inRunView, panelFormError]);
+  }, [draftGraph.nodes, inRunView, panelFormError, schemasByType]);
   const settingsProblemsList = useMemo(
     () => Array.from(settingsProblemsMap.values()),
     [settingsProblemsMap],
+  );
+  const visibleDraftErrors = useMemo(
+    () => dedupeServerParameterErrors(draftErrors, settingsProblemsMap),
+    [draftErrors, settingsProblemsMap],
+  );
+  const baseFlow = useMemo(
+    () => graphToFlow(draftGraph, visibleDraftErrors),
+    [draftGraph, visibleDraftErrors],
   );
   const runnableTriggerPresent = useMemo(() => checkHasRunnableTrigger(draftGraph), [draftGraph]);
   const isWebhookOnlyTrigger = useMemo(
@@ -1137,7 +1157,7 @@ export function WorkflowCanvasView({
     canRun &&
     !inRunView &&
     autosaveStatus !== "conflict" &&
-    draftErrors.length + settingsProblemsList.length === 0 &&
+    visibleDraftErrors.length + settingsProblemsList.length === 0 &&
     runnableTriggerPresent;
 
   const handleFitView = useCallback(() => {
@@ -1438,7 +1458,7 @@ export function WorkflowCanvasView({
         workflowId={workflow.id}
         workflowName={draftName}
         revision={revision}
-        errors={draftErrors}
+        errors={visibleDraftErrors}
         nodeNames={nodeNames}
         settingsProblems={settingsProblemsList}
         autosaveStatus={autosaveStatus}
@@ -1646,6 +1666,11 @@ export function WorkflowCanvasView({
             node={singleSelectedNode}
             allNodes={draftGraph.nodes}
             editable={isEditable}
+            parameterSchema={schemasByType.get(singleSelectedNode.type) ?? null}
+            loadingNodeTypes={loadingNodeTypes}
+            onRetryLoadNodeTypes={() => {
+              void handleRetryLoadNodeTypes();
+            }}
             focusRequestSeq={
               stepFocusRequest && stepFocusRequest.nodeId === singleSelectedNode.id
                 ? stepFocusRequest.seq
