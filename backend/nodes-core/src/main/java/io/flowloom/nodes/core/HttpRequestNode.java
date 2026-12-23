@@ -42,7 +42,7 @@ public final class HttpRequestNode implements NodeExecutor {
                   false,
                   null,
                   "GET",
-                  ALLOWED_METHODS,
+                  ALLOWED_METHODS.stream().map(m -> new ParameterField.SelectOption(m, m)).toList(),
                   true,
                   "Choose a valid HTTP method"),
               new ParameterField.TextField(

@@ -75,7 +75,12 @@ export function TestDataPopover({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        if (document.querySelector('[aria-modal="true"]')) {
+          return;
+        }
         event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
         onClose();
         anchorRef?.current?.focus();
       }
@@ -95,10 +100,10 @@ export function TestDataPopover({
       onClose();
     };
 
-    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("keydown", handleKeyDown, true);
     document.addEventListener("mousedown", handlePointerDown);
     return () => {
-      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("keydown", handleKeyDown, true);
       document.removeEventListener("mousedown", handlePointerDown);
     };
   }, [anchorRef, onClose, open]);

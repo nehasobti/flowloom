@@ -19,8 +19,32 @@ class ParameterSchemaJsonTest {
   @Test
   @SuppressWarnings("unchecked")
   void serializesAllFiveNodeTypeSchemasToDraft202012Json() {
-    assertNull(ParameterSchemaJson.toJson(SetNode.DESCRIPTOR.parameters()));
-    assertNull(ParameterSchemaJson.toJson(IfNode.DESCRIPTOR.parameters()));
+    Map<String, Object> set = ParameterSchemaJson.toJson(SetNode.DESCRIPTOR.parameters());
+    assertNotNull(set);
+    assertEquals(ParameterSchemaJson.DRAFT_2020_12, set.get("$schema"));
+    assertEquals(List.of("values"), set.get("required"));
+    Map<String, Object> setExt = (Map<String, Object>) set.get("x-flowloom");
+    assertEquals(List.of("values", "keepInput"), setExt.get("order"));
+    Map<String, Object> setProps = (Map<String, Object>) set.get("properties");
+    Map<String, Object> setValuesExt =
+        (Map<String, Object>) ((Map<String, Object>) setProps.get("values")).get("x-flowloom");
+    assertEquals("typedMap", setValuesExt.get("widget"));
+
+    Map<String, Object> ifSchema = ParameterSchemaJson.toJson(IfNode.DESCRIPTOR.parameters());
+    assertNotNull(ifSchema);
+    assertEquals(List.of("path", "operator", "value"), ifSchema.get("required"));
+    Map<String, Object> ifExt = (Map<String, Object>) ifSchema.get("x-flowloom");
+    assertEquals("True goes to the top output, False to the bottom.", ifExt.get("note"));
+    Map<String, Object> ifProps = (Map<String, Object>) ifSchema.get("properties");
+    Map<String, Object> pathExt =
+        (Map<String, Object>) ((Map<String, Object>) ifProps.get("path")).get("x-flowloom");
+    assertEquals("fieldPath", pathExt.get("format"));
+    Map<String, Object> valueExt =
+        (Map<String, Object>) ((Map<String, Object>) ifProps.get("value")).get("x-flowloom");
+    assertEquals("typedValue", valueExt.get("widget"));
+    assertEquals(
+        Map.of("field", "operator", "values", List.of("greaterThan", "lessThan")),
+        valueExt.get("numberWhen"));
 
     Map<String, Object> manual =
         ParameterSchemaJson.toJson(ManualTriggerNode.DESCRIPTOR.parameters());

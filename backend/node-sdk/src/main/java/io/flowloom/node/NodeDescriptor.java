@@ -23,6 +23,7 @@ public record NodeDescriptor(
     Objects.requireNonNull(description, "description");
     Objects.requireNonNull(group, "group");
     Objects.requireNonNull(icon, "icon");
+    Objects.requireNonNull(parameters, "parameters");
     if (label.isBlank() || defaultName.isBlank() || description.isBlank() || icon.isBlank()) {
       throw new IllegalArgumentException("Descriptor text fields must not be blank");
     }

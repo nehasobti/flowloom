@@ -6,10 +6,39 @@ import io.flowloom.node.NodeDescriptor;
 import io.flowloom.node.NodeExecutor;
 import io.flowloom.node.NodeGroup;
 import io.flowloom.node.NodeResult;
+import io.flowloom.node.ParameterField;
+import io.flowloom.node.ParameterSchema;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 public final class SetNode implements NodeExecutor {
+
+  public static final ParameterSchema PARAMETERS =
+      new ParameterSchema(
+          null,
+          List.of(
+              new ParameterField.TypedMapField(
+                  "values",
+                  "Values",
+                  true,
+                  null,
+                  true,
+                  "value",
+                  "+ Add value",
+                  "Add at least one value",
+                  "Every value needs a key",
+                  "Keys must be unique",
+                  "Enter a key",
+                  "Duplicate key",
+                  "Enter a number"),
+              new ParameterField.BooleanField(
+                  "keepInput",
+                  "Keep the incoming data",
+                  false,
+                  null,
+                  true,
+                  "Must be true or false")));
 
   public static final NodeDescriptor DESCRIPTOR =
       new NodeDescriptor(
@@ -20,7 +49,7 @@ public final class SetNode implements NodeExecutor {
           "Set or add fields on the current item",
           NodeGroup.ACTIONS,
           "set",
-          null);
+          PARAMETERS);
 
   private static final String INVALID_PARAMETERS = "invalid_parameters";
 
@@ -40,7 +69,7 @@ public final class SetNode implements NodeExecutor {
     }
 
     boolean keepInput = true;
-    if (params.containsKey("keepInput")) {
+    if (params.containsKey("keepInput") && params.get("keepInput") != null) {
       Object rawKeep = params.get("keepInput");
       if (!(rawKeep instanceof Boolean b)) {
         return new NodeResult.Failure(

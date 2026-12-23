@@ -6,13 +6,79 @@ import io.flowloom.node.NodeDescriptor;
 import io.flowloom.node.NodeExecutor;
 import io.flowloom.node.NodeGroup;
 import io.flowloom.node.NodeResult;
+import io.flowloom.node.ParameterField;
+import io.flowloom.node.ParameterSchema;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 public final class IfNode implements NodeExecutor {
+
+  private static final String INVALID_PARAMETERS = "invalid_parameters";
+  private static final String OP_EQUALS = "equals";
+  private static final String OP_NOT_EQUALS = "notEquals";
+  private static final String OP_GREATER_THAN = "greaterThan";
+  private static final String OP_LESS_THAN = "lessThan";
+  private static final String OP_EXISTS = "exists";
+  private static final String OP_NOT_EXISTS = "notExists";
+
+  private static final List<ParameterField.SelectOption> OPERATOR_OPTIONS =
+      List.of(
+          new ParameterField.SelectOption(OP_EQUALS, "is equal to"),
+          new ParameterField.SelectOption(OP_NOT_EQUALS, "is not equal to"),
+          new ParameterField.SelectOption(OP_GREATER_THAN, "is greater than"),
+          new ParameterField.SelectOption(OP_LESS_THAN, "is less than"),
+          new ParameterField.SelectOption(OP_EXISTS, "exists"),
+          new ParameterField.SelectOption(OP_NOT_EXISTS, "does not exist"));
+
+  private static final Set<String> VALID_OPERATORS =
+      OPERATOR_OPTIONS.stream()
+          .map(ParameterField.SelectOption::value)
+          .collect(Collectors.toUnmodifiableSet());
+
+  private static final List<String> VALUE_OPERATORS =
+      List.of(OP_EQUALS, OP_NOT_EQUALS, OP_GREATER_THAN, OP_LESS_THAN);
+
+  private static final List<String> NUMERIC_OPERATORS = List.of(OP_GREATER_THAN, OP_LESS_THAN);
+
+  public static final ParameterSchema PARAMETERS =
+      new ParameterSchema(
+          "True goes to the top output, False to the bottom.",
+          List.of(
+              new ParameterField.TextField(
+                  "path",
+                  "Field",
+                  true,
+                  null,
+                  "",
+                  "e.g. lead.score",
+                  ParameterField.TextFormat.FIELD_PATH,
+                  false,
+                  "Enter a field name",
+                  "Remove empty dots in the field path",
+                  null),
+              new ParameterField.SelectField(
+                  "operator",
+                  "Condition",
+                  true,
+                  null,
+                  OP_EQUALS,
+                  OPERATOR_OPTIONS,
+                  false,
+                  "Choose a condition"),
+              new ParameterField.TypedValueField(
+                  "value",
+                  "Value",
+                  "Value type",
+                  true,
+                  new ParameterField.VisibleWhen("operator", VALUE_OPERATORS),
+                  new ParameterField.VisibleWhen("operator", NUMERIC_OPERATORS),
+                  true,
+                  "Enter a value",
+                  "Enter a number")));
 
   public static final NodeDescriptor DESCRIPTOR =
       new NodeDescriptor(
@@ -23,11 +89,7 @@ public final class IfNode implements NodeExecutor {
           "Branch into true or false paths by a condition",
           NodeGroup.ACTIONS,
           "if",
-          null);
-
-  private static final String INVALID_PARAMETERS = "invalid_parameters";
-  private static final Set<String> VALID_OPERATORS =
-      Set.of("equals", "notEquals", "greaterThan", "lessThan", "exists", "notExists");
+          PARAMETERS);
 
   @Override
   public NodeType type() {
@@ -59,7 +121,7 @@ public final class IfNode implements NodeExecutor {
           false);
     }
 
-    boolean needsValue = !"exists".equals(operator) && !"notExists".equals(operator);
+    boolean needsValue = !OP_EXISTS.equals(operator) && !OP_NOT_EXISTS.equals(operator);
     if (needsValue && !params.containsKey("value")) {
       return new NodeResult.Failure(
           INVALID_PARAMETERS,
@@ -72,13 +134,13 @@ public final class IfNode implements NodeExecutor {
 
     boolean matched =
         switch (operator) {
-          case "exists" -> resolved.found() && resolved.value() != null;
-          case "notExists" -> !resolved.found() || resolved.value() == null;
-          case "equals" -> resolved.found() && jsonEquals(resolved.value(), expectedValue);
-          case "notEquals" -> !resolved.found() || !jsonEquals(resolved.value(), expectedValue);
-          case "greaterThan" ->
+          case OP_EXISTS -> resolved.found() && resolved.value() != null;
+          case OP_NOT_EXISTS -> !resolved.found() || resolved.value() == null;
+          case OP_EQUALS -> resolved.found() && jsonEquals(resolved.value(), expectedValue);
+          case OP_NOT_EQUALS -> !resolved.found() || !jsonEquals(resolved.value(), expectedValue);
+          case OP_GREATER_THAN ->
               resolved.found() && compareNumbers(resolved.value(), expectedValue) > 0;
-          case "lessThan" ->
+          case OP_LESS_THAN ->
               resolved.found() && compareNumbers(resolved.value(), expectedValue) < 0;
           default -> false;
         };

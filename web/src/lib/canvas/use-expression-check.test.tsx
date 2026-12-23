@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ValidateExpressionsActionResult } from "@/app/w/workflow-actions";
 import {
   EXPRESSION_CHECK_DEBOUNCE_MS,
-  useExpressionCheck,
+  useExpressionChecks,
 } from "@/lib/canvas/use-expression-check";
 
-describe("useExpressionCheck", () => {
+describe("useExpressionChecks", () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -21,22 +21,23 @@ describe("useExpressionCheck", () => {
       results: [{ errors: [] }],
     }));
 
-    const { rerender, result } = renderHook(({ text }) => useExpressionCheck(text, { validate }), {
-      initialProps: { text: "plain text" },
-    });
+    const { rerender, result } = renderHook(
+      ({ text }) => useExpressionChecks([{ id: "f1", text }], { validate }),
+      { initialProps: { text: "plain text" } },
+    );
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(EXPRESSION_CHECK_DEBOUNCE_MS * 2);
     });
     expect(validate).not.toHaveBeenCalled();
-    expect(result.current).toBeNull();
+    expect(result.current.size).toBe(0);
 
     rerender({ text: "Hi {{ $json.x" });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(EXPRESSION_CHECK_DEBOUNCE_MS * 2);
     });
     expect(validate).not.toHaveBeenCalled();
-    expect(result.current).toBeNull();
+    expect(result.current.size).toBe(0);
   });
 
   it("debounces by 400ms and returns the syntax error for the latest text", async () => {
@@ -45,9 +46,10 @@ describe("useExpressionCheck", () => {
       results: [{ errors: [{ start: 12, end: 13, message: "Expected property name" }] }],
     }));
 
-    const { rerender, result } = renderHook(({ text }) => useExpressionCheck(text, { validate }), {
-      initialProps: { text: "Hi {{ $json }}" },
-    });
+    const { rerender, result } = renderHook(
+      ({ text }) => useExpressionChecks([{ id: "f1", text }], { validate }),
+      { initialProps: { text: "Hi {{ $json }}" } },
+    );
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(200);
@@ -65,7 +67,7 @@ describe("useExpressionCheck", () => {
     });
     expect(validate).toHaveBeenCalledTimes(1);
     expect(validate).toHaveBeenCalledWith(["Hi {{ $json. }}"]);
-    expect(result.current).toEqual({
+    expect(result.current.get("f1")).toEqual({
       start: 12,
       end: 13,
       message: "Expected property name",
@@ -87,9 +89,10 @@ describe("useExpressionCheck", () => {
         results: [{ errors: [] }],
       });
 
-    const { rerender, result } = renderHook(({ text }) => useExpressionCheck(text, { validate }), {
-      initialProps: { text: "Hi {{ $json. }}" },
-    });
+    const { rerender, result } = renderHook(
+      ({ text }) => useExpressionChecks([{ id: "f1", text }], { validate }),
+      { initialProps: { text: "Hi {{ $json. }}" } },
+    );
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(EXPRESSION_CHECK_DEBOUNCE_MS);
@@ -101,7 +104,7 @@ describe("useExpressionCheck", () => {
       await vi.advanceTimersByTimeAsync(EXPRESSION_CHECK_DEBOUNCE_MS);
     });
     expect(validate).toHaveBeenCalledTimes(2);
-    expect(result.current).toBeNull();
+    expect(result.current.size).toBe(0);
 
     // Now resolve the stale first request with an error -> must be ignored!
     await act(async () => {
@@ -111,22 +114,24 @@ describe("useExpressionCheck", () => {
       });
       await Promise.resolve();
     });
-    expect(result.current).toBeNull();
+    expect(result.current.size).toBe(0);
   });
 
-  it("returns null on network or server failure without blocking the user", async () => {
+  it("returns empty map on network or server failure without blocking the user", async () => {
     const validate = vi.fn(async (): Promise<ValidateExpressionsActionResult> => ({
       ok: false,
       kind: "unavailable",
     }));
 
-    const { result } = renderHook(() => useExpressionCheck("Hi {{ $json. }}", { validate }));
+    const { result } = renderHook(() =>
+      useExpressionChecks([{ id: "f1", text: "Hi {{ $json. }}" }], { validate }),
+    );
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(EXPRESSION_CHECK_DEBOUNCE_MS);
     });
     expect(validate).toHaveBeenCalledTimes(1);
-    expect(result.current).toBeNull();
+    expect(result.current.size).toBe(0);
   });
 
   it("uses workflow check action with draft graph when workflow context is provided", async () => {
@@ -143,7 +148,7 @@ describe("useExpressionCheck", () => {
     const graph = { nodes: [], edges: [] };
 
     const { result } = renderHook(() =>
-      useExpressionCheck("{{ $json.totl }}", {
+      useExpressionChecks([{ id: "f1", text: "{{ $json.totl }}" }], {
         workspaceSlug: "acme",
         workflowId: "00000000-0000-4000-8000-000000000001",
         graph,
@@ -162,7 +167,7 @@ describe("useExpressionCheck", () => {
       "reply",
       ["{{ $json.totl }}"],
     );
-    expect(result.current).toEqual({
+    expect(result.current.get("f1")).toEqual({
       start: 9,
       end: 13,
       message: "Field 'totl' does not exist. Known fields: total",

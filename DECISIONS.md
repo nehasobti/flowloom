@@ -90,7 +90,7 @@ Command palette (`Ctrl/⌘+K`), keyboard shortcuts dialog (`?`), and the single 
 - Canvas undo and redo use the command pattern in client page-session memory (200 steps, 1-second merge for same-step settings/rename edits) and save through the existing draft autosave path without backend changes. ADR 0030.
 - The Add Step panel loads step descriptors from `GET /api/v1/node-types` with no local fallback; favourites and the last 5 recent step type names are stored in `localStorage` via `useSyncExternalStore`. ADR 0031.
 - The command palette (`Ctrl/⌘+K`), shortcuts dialog (`?`), and canvas keyboard handler all read one pure-TypeScript registry (`command-registry.ts`), sharing `search-rank.ts` and `theme-preference.ts`. ADR 0032.
-- Nodes publish declarative `ParameterSchema` metadata in `node-sdk`, serialized as JSON Schema draft 2020-12 (`x-flowloom` UI metadata) on `GET /api/v1/node-types`; `security` reads `CoreNodes.descriptors()` (never `execute()`) to enforce `PARAMETER_INVALID` on save/run, and `SchemaForm.tsx` renders settings by widget with no built-in fallback schema. ADR 0033.
+- Nodes publish declarative `ParameterSchema` metadata in `node-sdk` (all 5 built-in nodes, non-null), serialized as JSON Schema draft 2020-12 (`x-flowloom` UI metadata) on `GET /api/v1/node-types`; `security` reads `CoreNodes.descriptors()` (never `execute()`) to enforce `PARAMETER_INVALID` on save/run, `SchemaForm.tsx` + `schema-fields/` renders every step's settings by widget with no built-in fallback schema, untouched/read-only JSON values are preserved on edit, and `node-types.json` + `*-parameter-cases.json` keep Java and TypeScript aligned. ADR 0033.
 
 ### Decisions that deserve an ADR but have none yet
 

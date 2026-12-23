@@ -1,8 +1,18 @@
-import { UNCLOSED_EXPRESSION_ERROR, hasUnclosedExpression } from "@/lib/canvas/step-settings";
+import {
+  UNCLOSED_EXPRESSION_ERROR,
+  containsUnclosedExpressionInJson,
+  hasUnclosedExpression,
+} from "@/lib/canvas/expression-text";
+import type { WorkflowNode, WorkflowNodeType } from "@/lib/workflow-types";
 
 export interface VisibleWhen {
   readonly field: string;
   readonly values: readonly string[];
+}
+
+export interface SelectOption {
+  readonly value: string;
+  readonly label: string;
 }
 
 export type KeyValueType = "string" | "number" | "boolean";
@@ -15,7 +25,7 @@ export interface TextSchemaField {
   readonly visibleWhen: VisibleWhen | null;
   readonly defaultValue: string | null;
   readonly placeholder: string | null;
-  readonly format: "url" | null;
+  readonly format: "url" | "fieldPath" | null;
   readonly expressions: boolean;
   readonly requiredMessage: string | null;
   readonly invalidFormatMessage: string | null;
@@ -29,7 +39,7 @@ export interface SelectSchemaField {
   readonly required: boolean;
   readonly visibleWhen: VisibleWhen | null;
   readonly defaultValue: string | null;
-  readonly options: readonly string[];
+  readonly options: readonly SelectOption[];
   readonly caseInsensitive: boolean;
   readonly expressions: false;
   readonly invalidMessage: string;
@@ -90,17 +100,56 @@ export interface BooleanSchemaField {
   readonly invalidMessage: string;
 }
 
+export interface TypedMapSchemaField {
+  readonly kind: "typedMap";
+  readonly key: string;
+  readonly label: string;
+  readonly required: boolean;
+  readonly visibleWhen: VisibleWhen | null;
+  readonly expressions: boolean;
+  readonly rowLabel: string;
+  readonly addButtonLabel: string;
+  readonly emptyMapMessage: string;
+  readonly emptyKeyMessage: string;
+  readonly duplicateKeyMessage: string;
+  readonly rowEmptyKeyMessage: string;
+  readonly rowDuplicateKeyMessage: string;
+  readonly invalidNumberMessage: string;
+}
+
+export interface TypedValueSchemaField {
+  readonly kind: "typedValue";
+  readonly key: string;
+  readonly label: string;
+  readonly typeLabel: string;
+  readonly required: boolean;
+  readonly visibleWhen: VisibleWhen | null;
+  readonly numberWhen: VisibleWhen | null;
+  readonly expressions: boolean;
+  readonly requiredMessage: string | null;
+  readonly invalidNumberMessage: string;
+}
+
 export type ParameterField =
   | TextSchemaField
   | SelectSchemaField
   | KeyValueSchemaField
   | JsonSchemaField
   | DurationSchemaField
-  | BooleanSchemaField;
+  | BooleanSchemaField
+  | TypedMapSchemaField
+  | TypedValueSchemaField;
 
 export interface ParameterSchema {
   readonly note: string | null;
   readonly fields: readonly ParameterField[];
+}
+
+export interface SchemaSettingsProblem {
+  nodeId: string;
+  nodeName: string;
+  firstMessage: string;
+  fields: Record<string, string>;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -115,7 +164,7 @@ function asOptionalString(value: unknown): string | null {
   return typeof value === "string" ? value : null;
 }
 
-function parseVisibleWhen(raw: unknown): VisibleWhen | null | "invalid" {
+function parseCondition(raw: unknown): VisibleWhen | null | "invalid" {
   if (raw === undefined || raw === null) {
     return null;
   }
@@ -165,7 +214,7 @@ function parseField(key: string, rawProp: unknown, required: boolean): Parameter
     return null;
   }
   const widget = ext.widget;
-  const visibleWhen = parseVisibleWhen(ext.visibleWhen);
+  const visibleWhen = parseCondition(ext.visibleWhen);
   if (visibleWhen === "invalid") {
     return null;
   }
@@ -177,7 +226,7 @@ function parseField(key: string, rawProp: unknown, required: boolean): Parameter
         return null;
       }
       const format = ext.format === undefined || ext.format === null ? null : ext.format;
-      if (format !== null && format !== "url") {
+      if (format !== null && format !== "url" && format !== "fieldPath") {
         return null;
       }
       const expressions = typeof ext.expressions === "boolean" ? ext.expressions : false;
@@ -188,6 +237,9 @@ function parseField(key: string, rawProp: unknown, required: boolean): Parameter
         return null;
       }
       if (format === "url" && (!invalidFormatMessage || !userInfoMessage)) {
+        return null;
+      }
+      if (format === "fieldPath" && !invalidFormatMessage) {
         return null;
       }
       return {
@@ -219,10 +271,16 @@ function parseField(key: string, rawProp: unknown, required: boolean): Parameter
       if (!invalidMessage) {
         return null;
       }
+      const rawValues = rawProp.enum as string[];
       const defaultValue = asOptionalString(rawProp.default);
-      if (defaultValue !== null && !(rawProp.enum as string[]).includes(defaultValue)) {
+      if (defaultValue !== null && !rawValues.includes(defaultValue)) {
         return null;
       }
+      const rawLabels = isPlainObject(ext.labels) ? ext.labels : null;
+      const options: SelectOption[] = rawValues.map((value) => {
+        const customLabel = rawLabels ? asNonEmptyString(rawLabels[value]) : null;
+        return { value, label: customLabel ?? value };
+      });
       return {
         kind: "select",
         key,
@@ -230,7 +288,7 @@ function parseField(key: string, rawProp: unknown, required: boolean): Parameter
         required,
         visibleWhen,
         defaultValue,
-        options: rawProp.enum as string[],
+        options,
         caseInsensitive: typeof ext.caseInsensitive === "boolean" ? ext.caseInsensitive : false,
         expressions: false,
         invalidMessage,
@@ -364,6 +422,75 @@ function parseField(key: string, rawProp: unknown, required: boolean): Parameter
       };
     }
 
+    case "typedMap": {
+      if (rawProp.type !== "object") {
+        return null;
+      }
+      const labels = isPlainObject(ext.labels) ? ext.labels : {};
+      const rowLabel = asNonEmptyString(labels.row);
+      const addButtonLabel = asNonEmptyString(labels.addButton);
+      const emptyMapMessage = asNonEmptyString(messages.emptyMap);
+      const emptyKeyMessage = asNonEmptyString(messages.emptyKey);
+      const duplicateKeyMessage = asNonEmptyString(messages.duplicateKey);
+      const rowEmptyKeyMessage = asNonEmptyString(messages.rowEmptyKey);
+      const rowDuplicateKeyMessage = asNonEmptyString(messages.rowDuplicateKey);
+      const invalidNumberMessage = asNonEmptyString(messages.invalidNumber);
+      if (
+        !rowLabel ||
+        !addButtonLabel ||
+        !emptyMapMessage ||
+        !emptyKeyMessage ||
+        !duplicateKeyMessage ||
+        !rowEmptyKeyMessage ||
+        !rowDuplicateKeyMessage ||
+        !invalidNumberMessage
+      ) {
+        return null;
+      }
+      return {
+        kind: "typedMap",
+        key,
+        label,
+        required,
+        visibleWhen,
+        expressions: typeof ext.expressions === "boolean" ? ext.expressions : false,
+        rowLabel,
+        addButtonLabel,
+        emptyMapMessage,
+        emptyKeyMessage,
+        duplicateKeyMessage,
+        rowEmptyKeyMessage,
+        rowDuplicateKeyMessage,
+        invalidNumberMessage,
+      };
+    }
+
+    case "typedValue": {
+      const labels = isPlainObject(ext.labels) ? ext.labels : {};
+      const typeLabel = asNonEmptyString(labels.type);
+      const numberWhen = parseCondition(ext.numberWhen);
+      if (!typeLabel || numberWhen === "invalid") {
+        return null;
+      }
+      const requiredMessage = asNonEmptyString(messages.required);
+      const invalidNumberMessage = asNonEmptyString(messages.invalidNumber);
+      if ((required && !requiredMessage) || !invalidNumberMessage) {
+        return null;
+      }
+      return {
+        kind: "typedValue",
+        key,
+        label,
+        typeLabel,
+        required,
+        visibleWhen,
+        numberWhen,
+        expressions: typeof ext.expressions === "boolean" ? ext.expressions : false,
+        requiredMessage,
+        invalidNumberMessage,
+      };
+    }
+
     default:
       return null;
   }
@@ -432,12 +559,11 @@ export function schemaAllowsExpressions(schema: ParameterSchema): boolean {
   return schema.fields.some((field) => field.expressions);
 }
 
-export function isFieldVisible(
-  field: ParameterField,
+export function matchesCondition(
+  condition: VisibleWhen | null,
   parameters: Record<string, unknown>,
   fieldsByKey: ReadonlyMap<string, ParameterField>,
 ): boolean {
-  const condition = field.visibleWhen;
   if (!condition) {
     return true;
   }
@@ -461,6 +587,14 @@ export function isFieldVisible(
   return condition.values.includes(effective);
 }
 
+export function isFieldVisible(
+  field: ParameterField,
+  parameters: Record<string, unknown>,
+  fieldsByKey: ReadonlyMap<string, ParameterField>,
+): boolean {
+  return matchesCondition(field.visibleWhen, parameters, fieldsByKey);
+}
+
 function hasUserInfoInUrl(rawUrl: string, parsed: URL): boolean {
   if (parsed.username !== "" || parsed.password !== "") {
     return true;
@@ -473,19 +607,6 @@ function hasUserInfoInUrl(rawUrl: string, parsed: URL): boolean {
   const slashIdx = afterScheme.search(/[/?#]/);
   const authority = slashIdx >= 0 ? afterScheme.slice(0, slashIdx) : afterScheme;
   return authority.includes("@");
-}
-
-function containsUnclosedExpressionInJson(value: unknown): boolean {
-  if (typeof value === "string") {
-    return hasUnclosedExpression(value);
-  }
-  if (Array.isArray(value)) {
-    return value.some((item) => containsUnclosedExpressionInJson(item));
-  }
-  if (isPlainObject(value)) {
-    return Object.values(value).some((v) => containsUnclosedExpressionInJson(v));
-  }
-  return false;
 }
 
 export function durationMsToSeconds(value: unknown, field: DurationSchemaField): string {
@@ -587,6 +708,10 @@ export function validateParameters(
           } catch {
             errors[field.key] = field.invalidFormatMessage!;
           }
+        } else if (field.format === "fieldPath") {
+          if (value.split(".").some((segment) => segment.length === 0)) {
+            errors[field.key] = field.invalidFormatMessage!;
+          }
         }
         break;
       }
@@ -604,10 +729,10 @@ export function validateParameters(
         }
         if (field.caseInsensitive) {
           const normalized = value.trim().toUpperCase();
-          if (!field.options.some((opt) => opt.toUpperCase() === normalized)) {
+          if (!field.options.some((opt) => opt.value.toUpperCase() === normalized)) {
             errors[field.key] = field.invalidMessage;
           }
-        } else if (!field.options.includes(value)) {
+        } else if (!field.options.some((opt) => opt.value === value)) {
           errors[field.key] = field.invalidMessage;
         }
         break;
@@ -702,8 +827,100 @@ export function validateParameters(
         }
         break;
       }
+
+      case "typedMap": {
+        if (value === undefined || value === null) {
+          if (field.required) {
+            errors[field.key] = field.emptyMapMessage;
+          }
+          break;
+        }
+        if (!isPlainObject(value)) {
+          errors[field.key] = field.emptyMapMessage;
+          break;
+        }
+        const entries = Object.entries(value);
+        if (entries.length === 0) {
+          if (field.required) {
+            errors[field.key] = field.emptyMapMessage;
+          }
+          break;
+        }
+        const seenKeys = new Set<string>();
+        for (const [entryKey, entryVal] of entries) {
+          const trimmedKey = entryKey.trim();
+          if (trimmedKey.length === 0) {
+            errors[field.key] = field.emptyKeyMessage;
+            break;
+          }
+          if (seenKeys.has(trimmedKey)) {
+            errors[field.key] = field.duplicateKeyMessage;
+            break;
+          }
+          seenKeys.add(trimmedKey);
+          if (
+            field.expressions &&
+            typeof entryVal === "string" &&
+            hasUnclosedExpression(entryVal)
+          ) {
+            errors[field.key] = UNCLOSED_EXPRESSION_ERROR;
+            break;
+          }
+        }
+        break;
+      }
+
+      case "typedValue": {
+        if (value === undefined || value === null) {
+          if (field.required && field.requiredMessage) {
+            errors[field.key] = field.requiredMessage;
+          }
+          break;
+        }
+        if (field.expressions && typeof value === "string" && value.includes("{{")) {
+          if (hasUnclosedExpression(value)) {
+            errors[field.key] = UNCLOSED_EXPRESSION_ERROR;
+          }
+          break;
+        }
+        const mustBeNumber =
+          field.numberWhen !== null && matchesCondition(field.numberWhen, parameters, fieldsByKey);
+        if (mustBeNumber) {
+          if (typeof value !== "number" || !Number.isFinite(value)) {
+            errors[field.key] = field.invalidNumberMessage;
+          }
+        }
+        break;
+      }
     }
   }
 
   return errors;
+}
+
+export function collectSchemaSettingsProblems(
+  nodes: readonly WorkflowNode[],
+  schemasByType?: ReadonlyMap<WorkflowNodeType, ParameterSchema>,
+): Map<string, SchemaSettingsProblem> {
+  const result = new Map<string, SchemaSettingsProblem>();
+  if (!schemasByType) {
+    return result;
+  }
+  for (const node of nodes) {
+    const schema = schemasByType.get(node.type);
+    if (!schema) {
+      continue;
+    }
+    const fields = validateParameters(schema, node.parameters);
+    const messages = Object.values(fields);
+    if (messages.length > 0) {
+      result.set(node.id, {
+        nodeId: node.id,
+        nodeName: node.name,
+        firstMessage: messages[0]!,
+        fields,
+      });
+    }
+  }
+  return result;
 }

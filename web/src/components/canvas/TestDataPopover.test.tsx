@@ -1,5 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { WorkflowNode } from "@/lib/workflow-types";
+import { StepSettingsPanel } from "./StepSettingsPanel";
 import { TestDataPopover, getTestDataStorageKey } from "./TestDataPopover";
 
 beforeEach(() => {
@@ -83,5 +85,74 @@ describe("TestDataPopover", () => {
     );
     const reloaded = screen.getByLabelText("Test data JSON") as HTMLTextAreaElement;
     expect(reloaded.value).toBe(custom);
+  });
+
+  it("closes only TestDataPopover on first Escape when StepSettingsPanel is also open and focus is on body, then closes settings on second Escape", () => {
+    const onClosePopover = vi.fn();
+    const onCloseSettings = vi.fn();
+    const node: WorkflowNode = {
+      id: "t1",
+      type: "manualTrigger",
+      name: "Start",
+      parameters: {},
+      position: { x: 0, y: 0 },
+    };
+
+    const { rerender } = render(
+      <>
+        <StepSettingsPanel
+          node={node}
+          allNodes={[node]}
+          editable={true}
+          parameterSchema={null}
+          onClose={onCloseSettings}
+          onRename={vi.fn()}
+          onUpdateParameters={vi.fn()}
+        />
+        <TestDataPopover
+          workflowId="wf-esc"
+          open={true}
+          submitting={false}
+          serverError={null}
+          onClose={onClosePopover}
+          onRun={vi.fn()}
+        />
+      </>,
+    );
+
+    // Move focus off any text box onto document.body
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+
+    // First Escape closes only TestDataPopover
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onClosePopover).toHaveBeenCalledTimes(1);
+    expect(onCloseSettings).not.toHaveBeenCalled();
+
+    // Once TestDataPopover is closed, second Escape closes StepSettingsPanel
+    rerender(
+      <>
+        <StepSettingsPanel
+          node={node}
+          allNodes={[node]}
+          editable={true}
+          parameterSchema={null}
+          onClose={onCloseSettings}
+          onRename={vi.fn()}
+          onUpdateParameters={vi.fn()}
+        />
+        <TestDataPopover
+          workflowId="wf-esc"
+          open={false}
+          submitting={false}
+          serverError={null}
+          onClose={onClosePopover}
+          onRun={vi.fn()}
+        />
+      </>,
+    );
+
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onCloseSettings).toHaveBeenCalledTimes(1);
   });
 });

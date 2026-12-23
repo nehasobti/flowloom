@@ -151,7 +151,12 @@ class WorkflowServiceTest {
                     "Start",
                     Map.of(),
                     new Position(0, 0)),
-                new Node(new NodeId("n1"), NodeType.SET, "Set", Map.of(), new Position(100, 0))),
+                new Node(
+                    new NodeId("n1"),
+                    NodeType.SET,
+                    "Set",
+                    Map.of("values", Map.of("ok", true)),
+                    new Position(100, 0))),
             List.of(new Edge(new NodeId("t1"), "main", new NodeId("n1"))));
 
     WorkflowWithErrors saved =

@@ -5,7 +5,7 @@ import {
   previewExpressionsAction,
   type PreviewExpressionsActionResult,
 } from "@/app/w/workflow-actions";
-import { hasUnclosedExpression } from "@/lib/canvas/step-settings";
+import { hasUnclosedExpression } from "@/lib/canvas/expression-text";
 
 export const EXPRESSION_PREVIEW_DEBOUNCE_MS = 400;
 

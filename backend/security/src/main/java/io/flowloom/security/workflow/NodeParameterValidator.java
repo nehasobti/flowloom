@@ -47,9 +47,7 @@ public final class NodeParameterValidator {
   private static Map<NodeType, ParameterSchema> buildSchemaMap() {
     EnumMap<NodeType, ParameterSchema> map = new EnumMap<>(NodeType.class);
     for (NodeDescriptor descriptor : CoreNodes.descriptors()) {
-      if (descriptor.parameters() != null) {
-        map.put(descriptor.type(), descriptor.parameters());
-      }
+      map.put(descriptor.type(), descriptor.parameters());
     }
     return Collections.unmodifiableMap(map);
   }

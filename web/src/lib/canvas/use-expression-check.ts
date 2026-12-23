@@ -6,7 +6,7 @@ import {
   validateExpressionsAction,
   type ValidateExpressionsActionResult,
 } from "@/app/w/workflow-actions";
-import { hasUnclosedExpression } from "@/lib/canvas/step-settings";
+import { hasUnclosedExpression } from "@/lib/canvas/expression-text";
 import type { ExpressionSyntaxError, WorkflowGraph } from "@/lib/workflow-types";
 
 export const EXPRESSION_CHECK_DEBOUNCE_MS = 400;
@@ -36,87 +36,6 @@ export interface UseExpressionCheckOptions extends WorkflowCheckContext {
   enabled?: boolean;
   validate?: ValidateExpressionsFn;
   debounceMs?: number;
-}
-
-export function useExpressionCheck(
-  text: string,
-  options: UseExpressionCheckOptions = {},
-): ExpressionSyntaxError | null {
-  const {
-    enabled = true,
-    validate,
-    workspaceSlug,
-    workflowId,
-    graph,
-    nodeId,
-    checkWorkflow = checkExpressionsAction,
-    debounceMs = EXPRESSION_CHECK_DEBOUNCE_MS,
-  } = options;
-
-  const useWorkflowCheck = Boolean(!validate && workspaceSlug && workflowId && graph && nodeId);
-  const effectiveValidate: ValidateExpressionsFn = useMemo(() => {
-    if (validate) {
-      return validate;
-    }
-    if (workspaceSlug && workflowId && graph && nodeId) {
-      return (texts: string[]) => checkWorkflow(workspaceSlug, workflowId, graph, nodeId, texts);
-    }
-    return validateExpressionsAction;
-  }, [checkWorkflow, graph, nodeId, validate, workflowId, workspaceSlug]);
-
-  const contextTag = useWorkflowCheck ? `${workspaceSlug}:${workflowId}:${nodeId}` : "syntax";
-  const eligible = enabled && shouldCheckExpressionText(text);
-  const [checked, setChecked] = useState<{
-    text: string;
-    contextTag: string;
-    error: ExpressionSyntaxError | null;
-  }>({ text: "", contextTag: "", error: null });
-
-  const validateRef = useRef(effectiveValidate);
-  useEffect(() => {
-    validateRef.current = effectiveValidate;
-  }, [effectiveValidate]);
-
-  const requestIdRef = useRef(0);
-
-  useEffect(() => {
-    if (!eligible) {
-      requestIdRef.current += 1;
-      return;
-    }
-
-    const requestId = ++requestIdRef.current;
-    const timer = setTimeout(() => {
-      void validateRef
-        .current([text])
-        .then((res) => {
-          if (requestId !== requestIdRef.current) {
-            return;
-          }
-          if (!res.ok) {
-            setChecked({ text, contextTag, error: null });
-            return;
-          }
-          const firstError = res.results[0]?.errors[0] ?? null;
-          setChecked({ text, contextTag, error: firstError });
-        })
-        .catch(() => {
-          if (requestId !== requestIdRef.current) {
-            return;
-          }
-          setChecked({ text, contextTag, error: null });
-        });
-    }, debounceMs);
-
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [contextTag, debounceMs, eligible, graph, text]);
-
-  if (!eligible || checked.text !== text || checked.contextTag !== contextTag) {
-    return null;
-  }
-  return checked.error;
 }
 
 export interface ExpressionCheckEntry {

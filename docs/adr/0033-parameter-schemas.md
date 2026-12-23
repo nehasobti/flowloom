@@ -32,7 +32,30 @@ Previously, each node's settings form and parameter validation rules were hand-w
    - To avoid double-counting problems, `dedupeServerParameterErrors` hides server `PARAMETER_INVALID` errors for any step that already has a local browser problem, while server-only `PARAMETER_INVALID` problems appear in the problems list, mark the step card, and disable Run / `Ctrl+Enter`.
    - Both Java (`CoreNodesDescriptorTest`) and Vitest (`parameter-schema.test.ts`) read the shared fixture `backend/nodes-core/src/test/resources/http-request-parameter-cases.json` to keep validation rules aligned.
 
+## Part 2 (Task 35): Set and If Migration, Modular Widgets, and Unified Rules
+
+1. **Two new field kinds and non-null schemas everywhere**
+   - `ParameterField` adds `TypedMapField` (Set `values`) and `TypedValueField` (If `value`, with `numberWhen`), `SelectField` options gain `{ value, label }` pairs (`enum` keeps values; labels live under `x-flowloom.labels`), and `TextField.TextFormat` adds `FIELD_PATH`.
+   - `NodeDescriptor.parameters` is now non-null for every node type (`ManualTrigger`, `WebhookTrigger`, `Set`, `If`, `HttpRequest`), and `GET /api/v1/node-types` never returns `null` for `parameters`.
+   - `SetNode.execute()` treats a `null` `keepInput` as missing (`true`), matching `HttpRequestNode.followRedirects`.
+   - `IfNode` defines operator wire names once and shares them between `PARAMETERS` and `execute()`.
+
+2. **Intentional server validation strictness over `execute()` for Set and If**
+   - To match the editor's rules and catch authoring mistakes before run time, `ParameterValidator` rejects four cases that `execute()` tolerates:
+     1. A `Set` step with no values (`values: {}`).
+     2. A `Set` key that is blank or repeated after trimming.
+     3. A `null` `If` value for `equals`, `notEquals`, `greaterThan`, or `lessThan`.
+     4. A non-numeric `If` value for `greaterThan` or `lessThan`.
+   - Everything else `execute()` accepts (objects/lists/null inside `Set.values`, objects/lists for `If` `equals`/`notEquals`, leftover `If.value` with `exists`/`notExists`, missing or null `keepInput`, unknown extra keys) passes validation.
+
+3. **Web widget split, untouched/read-only value preservation, and problem deduplication**
+   - `SetSettingsFields` and `IfSettingsFields` are deleted from `StepSettingsPanel.tsx`; all five step types render through `SchemaForm.tsx`, whose widgets live in `web/src/components/canvas/schema-fields/` (with `TypedValueInput.tsx` shared by `TypedMapFieldWidget` and `TypedValueFieldWidget`).
+   - Expression text helpers move to `expression-text.ts` and typed value helpers to `typed-value.ts`, eliminating cross-imports between `parameter-schema.ts` and `step-settings.ts`. Unused `useExpressionCheck` is removed.
+   - Objects, lists, and `null` in `TypedMapField`/`TypedValueField` render as read-only JSON with `"This value can't be edited here"` and are preserved unchanged when other fields are edited; untouched values in every widget (e.g. numeric HTTP query params) are also saved back unchanged.
+   - `dedupeServerNodeErrors` hides server `PARAMETER_INVALID`, `EXPRESSION_INVALID`, and `EXPRESSION_TYPE_ERROR` errors for any step where the browser already reports a problem (never hiding structural errors like `UNREACHABLE_NODE`), fixing double-counting of unclosed `{{`. When the browser reports no local problem for the open step, server `PARAMETER_INVALID` messages appear as an alert in `StepSettingsPanel` between `Name` and the fields.
+   - `backend/app-api/src/test/resources/node-types.json` is the single test fixture copy of `GET /api/v1/node-types`, verified against the live endpoint by `NodeTypeControllerTest` and read directly by Vitest tests; Java and Vitest both run all three `*-parameter-cases.json` files.
+
 ## Consequences
 
-- Adding or updating parameters on schema-backed nodes changes one Java definition and automatically updates server validation, `GET /api/v1/node-types`, and the editor settings form.
-- Task 35 can migrate `Set` and `If` onto the same mechanism and remove the remaining hand-built settings forms.
+- Every built-in node's settings form and parameter validation now come from one Java definition, with zero hand-built settings forms or copied validation rules in the web app.
+- Adding a new node type with standard widgets requires only backend code.
