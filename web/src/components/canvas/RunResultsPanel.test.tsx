@@ -132,4 +132,105 @@ describe("RunResultsPanel", () => {
     ).toBeTruthy();
     expect(screen.getByText("Still running — refresh to check again")).toBeTruthy();
   });
+
+  it("consumes focusRequestSeq once and does not steal focus on polls or selection changes", () => {
+    const run = makeSampleRun();
+    const onFocusRequestHandled = vi.fn();
+
+    const { rerender } = render(
+      <>
+        <button type="button">Outside</button>
+        <RunResultsPanel
+          run={run}
+          loading={false}
+          pollError={null}
+          timedOut={false}
+          selectedNodeId="mark-vip"
+          onSelectNode={vi.fn()}
+          focusRequestSeq={1}
+          onFocusRequestHandled={onFocusRequestHandled}
+        />
+      </>,
+    );
+
+    const markVipBtn = screen.getByRole("option", { name: /Mark VIP/ });
+    const outsideBtn = screen.getByRole("button", { name: "Outside" });
+    expect(document.activeElement).toBe(markVipBtn);
+    expect(onFocusRequestHandled).toHaveBeenCalledWith(1);
+
+    // Move focus away, then simulate a poll returning a new run object with the same seq.
+    outsideBtn.focus();
+    const polledRun: RunDetailResponse = {
+      ...run,
+      nodes: [...run.nodes],
+    };
+    rerender(
+      <>
+        <button type="button">Outside</button>
+        <RunResultsPanel
+          run={polledRun}
+          loading={false}
+          pollError={null}
+          timedOut={false}
+          selectedNodeId="mark-vip"
+          onSelectNode={vi.fn()}
+          focusRequestSeq={1}
+          onFocusRequestHandled={onFocusRequestHandled}
+        />
+      </>,
+    );
+    expect(document.activeElement).toBe(outsideBtn);
+
+    // Selection change to another node and back after consumption (seq=0) does not steal focus.
+    rerender(
+      <>
+        <button type="button">Outside</button>
+        <RunResultsPanel
+          run={polledRun}
+          loading={false}
+          pollError={null}
+          timedOut={false}
+          selectedNodeId="start"
+          onSelectNode={vi.fn()}
+          focusRequestSeq={0}
+          onFocusRequestHandled={onFocusRequestHandled}
+        />
+      </>,
+    );
+    rerender(
+      <>
+        <button type="button">Outside</button>
+        <RunResultsPanel
+          run={polledRun}
+          loading={false}
+          pollError={null}
+          timedOut={false}
+          selectedNodeId="mark-vip"
+          onSelectNode={vi.fn()}
+          focusRequestSeq={0}
+          onFocusRequestHandled={onFocusRequestHandled}
+        />
+      </>,
+    );
+    expect(document.activeElement).toBe(outsideBtn);
+
+    // A second request (seq=2) for the same step moves focus again.
+    rerender(
+      <>
+        <button type="button">Outside</button>
+        <RunResultsPanel
+          run={polledRun}
+          loading={false}
+          pollError={null}
+          timedOut={false}
+          selectedNodeId="mark-vip"
+          onSelectNode={vi.fn()}
+          focusRequestSeq={2}
+          onFocusRequestHandled={onFocusRequestHandled}
+        />
+      </>,
+    );
+    expect(document.activeElement).toBe(screen.getByRole("option", { name: /Mark VIP/ }));
+    expect(onFocusRequestHandled).toHaveBeenCalledWith(2);
+  });
 });
