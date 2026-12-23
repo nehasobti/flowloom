@@ -2,6 +2,7 @@ package io.flowloom.api.node;
 
 import io.flowloom.node.NodeDescriptor;
 import java.util.List;
+import java.util.Map;
 
 public record NodeTypeResponse(
     String type,
@@ -13,7 +14,8 @@ public record NodeTypeResponse(
     String icon,
     boolean trigger,
     int inputs,
-    List<String> outputs) {
+    List<String> outputs,
+    Map<String, Object> parameters) {
 
   public static NodeTypeResponse from(NodeDescriptor descriptor) {
     return new NodeTypeResponse(
@@ -26,6 +28,7 @@ public record NodeTypeResponse(
         descriptor.icon(),
         descriptor.type().isTrigger(),
         descriptor.type().inputCount(),
-        descriptor.type().outputs());
+        descriptor.type().outputs(),
+        ParameterSchemaJson.toJson(descriptor.parameters()));
   }
 }

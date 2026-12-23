@@ -1,0 +1,149 @@
+[
+  {
+    "name": "empty URL",
+    "parameters": { "method": "GET", "url": "" },
+    "expected": { "url": "Enter a URL" }
+  },
+  {
+    "name": "missing URL",
+    "parameters": { "method": "GET" },
+    "expected": { "url": "Enter a URL" }
+  },
+  {
+    "name": "wrong URL",
+    "parameters": { "method": "GET", "url": "not a url" },
+    "expected": { "url": "Enter a valid http or https URL" }
+  },
+  {
+    "name": "ftp URL",
+    "parameters": { "method": "GET", "url": "ftp://example.com/file" },
+    "expected": { "url": "Enter a valid http or https URL" }
+  },
+  {
+    "name": "URL with user name",
+    "parameters": { "method": "GET", "url": "https://user:pass@example.com/api" },
+    "expected": { "url": "URL cannot include a username or password" }
+  },
+  {
+    "name": "URL with expression",
+    "parameters": { "method": "GET", "url": "https://api.example.com/users/{{ $json.id }}" },
+    "expected": {}
+  },
+  {
+    "name": "wrong method",
+    "parameters": { "method": "TRACE", "url": "https://example.com" },
+    "expected": { "method": "Choose a valid HTTP method" }
+  },
+  {
+    "name": "lower-case method",
+    "parameters": { "method": "post", "url": "https://example.com", "body": { "a": 1 } },
+    "expected": {}
+  },
+  {
+    "name": "method with surrounding spaces",
+    "parameters": { "method": "  get  ", "url": "https://example.com" },
+    "expected": {}
+  },
+  {
+    "name": "header with non-text value",
+    "parameters": {
+      "method": "GET",
+      "url": "https://example.com",
+      "headers": { "X-Count": 42 }
+    },
+    "expected": { "headers": "Header values must be text" }
+  },
+  {
+    "name": "header without a name",
+    "parameters": {
+      "method": "GET",
+      "url": "https://example.com",
+      "headers": { "  ": "val" }
+    },
+    "expected": { "headers": "Every header needs a name" }
+  },
+  {
+    "name": "number and boolean query values",
+    "parameters": {
+      "method": "GET",
+      "url": "https://example.com",
+      "query": { "limit": 25, "active": true, "tag": "vip" }
+    },
+    "expected": {}
+  },
+  {
+    "name": "null query value",
+    "parameters": {
+      "method": "GET",
+      "url": "https://example.com",
+      "query": { "limit": null }
+    },
+    "expected": { "query": "Query values must be text, number, or true/false" }
+  },
+  {
+    "name": "body with GET",
+    "parameters": {
+      "method": "GET",
+      "url": "https://example.com",
+      "body": { "a": 1 }
+    },
+    "expected": { "body": "Body is only allowed for POST, PUT, or PATCH" }
+  },
+  {
+    "name": "timeout 0",
+    "parameters": { "method": "GET", "url": "https://example.com", "timeoutMs": 0 },
+    "expected": { "timeoutMs": "Timeout must be between 1 and 30 seconds" }
+  },
+  {
+    "name": "timeout 1500 ms",
+    "parameters": { "method": "GET", "url": "https://example.com", "timeoutMs": 1500 },
+    "expected": {}
+  },
+  {
+    "name": "timeout 30000 ms",
+    "parameters": { "method": "GET", "url": "https://example.com", "timeoutMs": 30000 },
+    "expected": {}
+  },
+  {
+    "name": "timeout 30001 ms",
+    "parameters": { "method": "GET", "url": "https://example.com", "timeoutMs": 30001 },
+    "expected": { "timeoutMs": "Timeout must be between 1 and 30 seconds" }
+  },
+  {
+    "name": "timeout 1.5",
+    "parameters": { "method": "GET", "url": "https://example.com", "timeoutMs": 1.5 },
+    "expected": { "timeoutMs": "Timeout must be between 1 and 30 seconds" }
+  },
+  {
+    "name": "timeout as text",
+    "parameters": { "method": "GET", "url": "https://example.com", "timeoutMs": "1000" },
+    "expected": { "timeoutMs": "Timeout must be between 1 and 30 seconds" }
+  },
+  {
+    "name": "followRedirects as text",
+    "parameters": { "method": "GET", "url": "https://example.com", "followRedirects": "true" },
+    "expected": { "followRedirects": "Must be true or false" }
+  },
+  {
+    "name": "unknown extra key",
+    "parameters": {
+      "method": "GET",
+      "url": "https://example.com",
+      "extraCustomFlag": "kept"
+    },
+    "expected": {}
+  },
+  {
+    "name": "valid full POST request",
+    "parameters": {
+      "method": "POST",
+      "url": "https://api.example.com/items",
+      "headers": { "Accept": "application/json" },
+      "query": { "page": "1" },
+      "body": { "ok": true },
+      "timeoutMs": 10000,
+      "followRedirects": true
+    },
+    "expected": {}
+  }
+]

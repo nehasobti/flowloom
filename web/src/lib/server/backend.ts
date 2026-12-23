@@ -1,3 +1,4 @@
+import { parseParameterSchema } from "@/lib/canvas/parameter-schema";
 import type { NodeGroup, NodeTypeDescriptor } from "@/lib/node-types";
 import type {
   NodeExecutionResponse,
@@ -1605,6 +1606,10 @@ function parseNodeTypeList(body: unknown): NodeTypeDescriptor[] | null {
       trigger: raw.trigger,
       inputs: raw.inputs,
       outputs: raw.outputs,
+      parameters:
+        raw.parameters === null || raw.parameters === undefined
+          ? null
+          : parseParameterSchema(raw.parameters),
     });
   }
   return items;

@@ -8,7 +8,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
-/** Runs structural graph validation followed by expression syntax validation on every step. */
+/**
+ * Runs structural graph validation, then schema-based parameter validation, then expression
+ * validation on every step.
+ */
 public final class WorkflowValidation {
 
   private WorkflowValidation() {}
@@ -18,15 +21,21 @@ public final class WorkflowValidation {
     Objects.requireNonNull(graph, "graph must not be null");
 
     List<GraphError> graphErrors = graphValidator.validate(graph);
+    List<GraphError> paramErrors = NodeParameterValidator.validate(graph);
     List<GraphError> exprErrors = ExpressionParameterValidator.validate(graph);
-    if (exprErrors.isEmpty()) {
+    if (paramErrors.isEmpty() && exprErrors.isEmpty()) {
       return graphErrors;
     }
-    if (graphErrors.isEmpty()) {
+    if (graphErrors.isEmpty() && exprErrors.isEmpty()) {
+      return paramErrors;
+    }
+    if (graphErrors.isEmpty() && paramErrors.isEmpty()) {
       return exprErrors;
     }
-    List<GraphError> combined = new ArrayList<>(graphErrors.size() + exprErrors.size());
+    List<GraphError> combined =
+        new ArrayList<>(graphErrors.size() + paramErrors.size() + exprErrors.size());
     combined.addAll(graphErrors);
+    combined.addAll(paramErrors);
     combined.addAll(exprErrors);
     return Collections.unmodifiableList(combined);
   }

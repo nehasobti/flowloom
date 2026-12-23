@@ -12,24 +12,18 @@ import { NODE_TYPE_META } from "@/lib/canvas/graph-to-flow";
 import { formatRunRelativeTime } from "@/lib/run-types";
 import { useRelativeTimeTick } from "@/lib/use-relative-time-tick";
 import {
-  HTTP_METHODS,
   IF_OPERATORS,
-  UNCLOSED_EXPRESSION_ERROR,
   containsExpression,
   formatValueForInput,
-  hasUnclosedExpression,
-  httpMethodSupportsBody,
   ifOperatorNeedsValue,
   inferValueKind,
-  parseTimeoutSeconds,
   parseTypedValue,
-  timeoutMsToSeconds,
   validateNodeName,
   validateStepSettings,
-  type HttpMethod,
   type IfOperator,
   type ValueKind,
 } from "@/lib/canvas/step-settings";
+import { schemaAllowsExpressions, type ParameterSchema } from "@/lib/canvas/parameter-schema";
 import type { SuggestionSources } from "@/lib/canvas/expression-suggest";
 import {
   useExpressionCheck,
@@ -44,6 +38,7 @@ import type { ExpressionFunctionInfo, WorkflowGraph, WorkflowNode } from "@/lib/
 import { ExpressionErrorHint } from "./ExpressionErrorHint";
 import { ExpressionPreview } from "./ExpressionPreview";
 import { ExpressionInput } from "./ExpressionSuggestions";
+import { SchemaForm } from "./SchemaForm";
 import styles from "./WorkflowCanvas.module.css";
 
 interface SetValueRow {
@@ -54,16 +49,13 @@ interface SetValueRow {
   lastValidValue?: string | number | boolean;
 }
 
-interface KeyValueRow {
-  rowId: number;
-  key: string;
-  value: string;
-}
-
 export interface StepSettingsPanelProps {
   node: WorkflowNode;
   allNodes: readonly WorkflowNode[];
   editable: boolean;
+  parameterSchema?: ParameterSchema | null;
+  loadingNodeTypes?: boolean;
+  onRetryLoadNodeTypes?: () => void;
   workspaceSlug?: string;
   workflowId?: string;
   graph?: WorkflowGraph;
@@ -114,28 +106,6 @@ function initialSetRows(parameters: Record<string, unknown>): SetValueRow[] {
       lastValidValue: parsed.ok ? parsed.value : undefined,
     };
   });
-}
-
-function initialKeyValueRows(raw: unknown): KeyValueRow[] {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-    return [];
-  }
-  return Object.entries(raw as Record<string, unknown>).map(([key, val], idx) => ({
-    rowId: idx + 1,
-    key,
-    value: val === undefined || val === null ? "" : String(val),
-  }));
-}
-
-function initialHttpBody(parameters: Record<string, unknown>): string {
-  if (!("body" in parameters) || parameters.body === undefined || parameters.body === null) {
-    return "";
-  }
-  try {
-    return JSON.stringify(parameters.body, null, 2);
-  } catch {
-    return "";
-  }
 }
 
 function SetSettingsFields({
@@ -715,699 +685,6 @@ function IfSettingsFields({
   );
 }
 
-function validateKeyValueRows(
-  rows: readonly KeyValueRow[],
-  emptyMessage: string,
-  duplicateMessage: string,
-): string | null {
-  const seen = new Set<string>();
-  for (const row of rows) {
-    const trimmed = row.key.trim();
-    if (trimmed.length === 0) {
-      return emptyMessage;
-    }
-    if (seen.has(trimmed)) {
-      return duplicateMessage;
-    }
-    seen.add(trimmed);
-    if (hasUnclosedExpression(row.value)) {
-      return UNCLOSED_EXPRESSION_ERROR;
-    }
-  }
-  return null;
-}
-
-function HttpSettingsFields({
-  node,
-  editable,
-  workspaceSlug,
-  workflowId,
-  graph,
-  sampleRunId,
-  hasSampleRunForNode,
-  onUpdateParameters,
-  onLocalErrorChange,
-  validateExpressions,
-  previewExpressions,
-  suggestionSources,
-}: {
-  node: WorkflowNode;
-  editable: boolean;
-  workspaceSlug?: string;
-  workflowId?: string;
-  graph?: WorkflowGraph;
-  sampleRunId?: string | null;
-  hasSampleRunForNode?: boolean;
-  onUpdateParameters: (nodeId: string, parameters: Record<string, unknown>) => void;
-  onLocalErrorChange: (firstError: string | null) => void;
-  validateExpressions?: ValidateExpressionsFn;
-  previewExpressions?: PreviewExpressionsFn;
-  suggestionSources: SuggestionSources;
-}) {
-  const methodId = useId();
-  const urlId = useId();
-  const bodyId = useId();
-  const timeoutId = useId();
-  const redirectsId = useId();
-  const baseHintId = useId();
-
-  const [method, setMethod] = useState<HttpMethod>(() => {
-    const raw =
-      typeof node.parameters.method === "string" ? node.parameters.method.toUpperCase() : "GET";
-    return HTTP_METHODS.includes(raw as HttpMethod) ? (raw as HttpMethod) : "GET";
-  });
-  const [url, setUrl] = useState<string>(() =>
-    typeof node.parameters.url === "string" ? node.parameters.url : "",
-  );
-  const [headers, setHeaders] = useState<KeyValueRow[]>(() =>
-    initialKeyValueRows(node.parameters.headers),
-  );
-  const [queryRows, setQueryRows] = useState<KeyValueRow[]>(() =>
-    initialKeyValueRows(node.parameters.query),
-  );
-  const [nextRowId, setNextRowId] = useState<number>(() => headers.length + queryRows.length + 1);
-  const [bodyText, setBodyText] = useState<string>(() => initialHttpBody(node.parameters));
-  const [bodyError, setBodyError] = useState<string | null>(null);
-  const [timeoutText, setTimeoutText] = useState<string>(() =>
-    timeoutMsToSeconds(node.parameters.timeoutMs),
-  );
-  const [timeoutError, setTimeoutError] = useState<string | null>(null);
-  const [followRedirects, setFollowRedirects] = useState<boolean>(() =>
-    typeof node.parameters.followRedirects === "boolean" ? node.parameters.followRedirects : true,
-  );
-
-  const lastValidBodyRef = useRef<unknown>(
-    "body" in node.parameters ? node.parameters.body : undefined,
-  );
-  const lastValidTimeoutMsRef = useRef<number | undefined>(
-    typeof node.parameters.timeoutMs === "number" &&
-      Number.isInteger(node.parameters.timeoutMs) &&
-      node.parameters.timeoutMs >= 1 &&
-      node.parameters.timeoutMs <= 30_000
-      ? node.parameters.timeoutMs
-      : undefined,
-  );
-
-  const headerRowError = useMemo(
-    () => validateKeyValueRows(headers, "Every header needs a name", "Duplicate header name"),
-    [headers],
-  );
-  const queryRowError = useMemo(
-    () =>
-      validateKeyValueRows(
-        queryRows,
-        "Every query parameter needs a name",
-        "Duplicate query parameter name",
-      ),
-    [queryRows],
-  );
-
-  const supportsBody = httpMethodSupportsBody(method);
-
-  const httpExpressionEntries = useMemo(() => {
-    const entries: Array<{ id: string; text: string }> = [{ id: "url", text: url }];
-    for (const row of headers) {
-      entries.push({ id: `h:${row.rowId}`, text: row.value });
-    }
-    for (const row of queryRows) {
-      entries.push({ id: `q:${row.rowId}`, text: row.value });
-    }
-    if (supportsBody) {
-      entries.push({ id: "body", text: bodyText });
-    }
-    return entries;
-  }, [bodyText, headers, queryRows, supportsBody, url]);
-
-  const httpExpressionErrors = useExpressionChecks(httpExpressionEntries, {
-    validate: validateExpressions,
-    workspaceSlug,
-    workflowId,
-    graph,
-    nodeId: node.id,
-  });
-
-  const firstExprError = useMemo(() => {
-    for (const err of httpExpressionErrors.values()) {
-      return err.message;
-    }
-    return null;
-  }, [httpExpressionErrors]);
-
-  const firstLocalError =
-    headerRowError ?? queryRowError ?? bodyError ?? timeoutError ?? firstExprError;
-
-  useEffect(() => {
-    onLocalErrorChange(firstLocalError);
-  }, [firstLocalError, onLocalErrorChange]);
-
-  const commit = (next: {
-    method: HttpMethod;
-    url: string;
-    headers: KeyValueRow[];
-    queryRows: KeyValueRow[];
-    bodyText: string;
-    timeoutText: string;
-    followRedirects: boolean;
-  }) => {
-    const params: Record<string, unknown> = {
-      method: next.method,
-      url: next.url,
-      followRedirects: next.followRedirects,
-    };
-
-    const headerMap: Record<string, string> = {};
-    const seenHeaders = new Set<string>();
-    for (const row of next.headers) {
-      const trimmedKey = row.key.trim();
-      if (trimmedKey.length === 0 || seenHeaders.has(trimmedKey)) {
-        continue;
-      }
-      seenHeaders.add(trimmedKey);
-      headerMap[trimmedKey] = row.value;
-    }
-    if (Object.keys(headerMap).length > 0) {
-      params.headers = headerMap;
-    }
-
-    const queryMap: Record<string, string> = {};
-    const seenQuery = new Set<string>();
-    for (const row of next.queryRows) {
-      const trimmedKey = row.key.trim();
-      if (trimmedKey.length === 0 || seenQuery.has(trimmedKey)) {
-        continue;
-      }
-      seenQuery.add(trimmedKey);
-      queryMap[trimmedKey] = row.value;
-    }
-    if (Object.keys(queryMap).length > 0) {
-      params.query = queryMap;
-    }
-
-    if (httpMethodSupportsBody(next.method)) {
-      const trimmedBody = next.bodyText.trim();
-      if (trimmedBody.length > 0) {
-        if (hasUnclosedExpression(next.bodyText)) {
-          setBodyError(UNCLOSED_EXPRESSION_ERROR);
-          if (lastValidBodyRef.current !== undefined) {
-            params.body = lastValidBodyRef.current;
-          }
-        } else {
-          try {
-            const parsedBody = JSON.parse(trimmedBody);
-            lastValidBodyRef.current = parsedBody;
-            params.body = parsedBody;
-            setBodyError(null);
-          } catch {
-            setBodyError("Enter valid JSON");
-            if (lastValidBodyRef.current !== undefined) {
-              params.body = lastValidBodyRef.current;
-            }
-          }
-        }
-      } else {
-        lastValidBodyRef.current = undefined;
-        setBodyError(null);
-      }
-    } else {
-      setBodyError(null);
-    }
-
-    const parsedTimeout = parseTimeoutSeconds(next.timeoutText);
-    if (parsedTimeout.ok) {
-      lastValidTimeoutMsRef.current = parsedTimeout.timeoutMs;
-      params.timeoutMs = parsedTimeout.timeoutMs;
-      setTimeoutError(null);
-    } else {
-      setTimeoutError(parsedTimeout.error);
-      if (lastValidTimeoutMsRef.current !== undefined) {
-        params.timeoutMs = lastValidTimeoutMsRef.current;
-      }
-    }
-
-    onUpdateParameters(node.id, params);
-  };
-
-  const paramErrors = validateStepSettings("httpRequest", node.parameters);
-  const urlExprError = httpExpressionErrors.get("url") ?? null;
-  const showUrlExprHint = Boolean(urlExprError && !paramErrors.url);
-  const urlExprHintId = `${baseHintId}-url`;
-  const bodyExprError = supportsBody ? (httpExpressionErrors.get("body") ?? null) : null;
-  const showBodyExprHint = Boolean(bodyExprError && !bodyError);
-  const bodyExprHintId = `${baseHintId}-body`;
-
-  const httpPreviewEntries = useMemo(
-    () =>
-      httpExpressionEntries.map((entry) => ({
-        id: entry.id,
-        text: entry.text,
-        blocked:
-          httpExpressionErrors.has(entry.id) ||
-          (entry.id === "url" && Boolean(paramErrors.url)) ||
-          (entry.id === "body" && Boolean(bodyError)),
-      })),
-    [bodyError, httpExpressionEntries, httpExpressionErrors, paramErrors.url],
-  );
-  const httpPreviews = useExpressionPreview(httpPreviewEntries, {
-    workspaceSlug,
-    workflowId,
-    runId: sampleRunId,
-    nodeId: node.id,
-    hasSampleRunForNode,
-    preview: previewExpressions,
-  });
-
-  return (
-    <div className={styles.settingsFields}>
-      <div className={styles.settingsFieldGroup}>
-        <label htmlFor={methodId} className={styles.settingsLabel}>
-          Method
-        </label>
-        <select
-          id={methodId}
-          className={styles.settingsSelect}
-          value={method}
-          disabled={!editable}
-          onChange={(event) => {
-            const nextMethod = event.target.value as HttpMethod;
-            setMethod(nextMethod);
-            commit({
-              method: nextMethod,
-              url,
-              headers,
-              queryRows,
-              bodyText,
-              timeoutText,
-              followRedirects,
-            });
-          }}
-        >
-          {HTTP_METHODS.map((m) => (
-            <option key={m} value={m}>
-              {m}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div className={styles.settingsFieldGroup}>
-        <div className={styles.settingsLabelRow}>
-          <label htmlFor={urlId} className={styles.settingsLabel}>
-            URL
-          </label>
-          {containsExpression(url) ? <ExpressionBadge /> : null}
-        </div>
-        <ExpressionInput
-          id={urlId}
-          className={styles.settingsInput}
-          placeholder="https://api.example.com/items"
-          aria-invalid={Boolean(paramErrors.url || urlExprError) || undefined}
-          aria-describedby={showUrlExprHint ? urlExprHintId : undefined}
-          value={url}
-          disabled={!editable}
-          sources={suggestionSources}
-          onChange={(nextUrl) => {
-            setUrl(nextUrl);
-            commit({
-              method,
-              url: nextUrl,
-              headers,
-              queryRows,
-              bodyText,
-              timeoutText,
-              followRedirects,
-            });
-          }}
-        />
-        {paramErrors.url ? (
-          <p className={styles.settingsFieldError} role="alert">
-            {paramErrors.url}
-          </p>
-        ) : null}
-        {showUrlExprHint && urlExprError ? (
-          <ExpressionErrorHint id={urlExprHintId} text={url} error={urlExprError} />
-        ) : null}
-        {!showUrlExprHint && !paramErrors.url ? (
-          <ExpressionPreview state={httpPreviews.get("url")} fieldPath="url" />
-        ) : null}
-      </div>
-
-      <div className={styles.settingsFieldGroup}>
-        <div className={styles.settingsSubHeader}>
-          <span className={styles.settingsLabelRow}>
-            <span className={styles.settingsLabel}>Headers</span>
-            {headers.some((row) => containsExpression(row.value)) ? <ExpressionBadge /> : null}
-          </span>
-          {editable ? (
-            <button
-              type="button"
-              className={styles.settingsAddRowButton}
-              onClick={() => {
-                const updated = [...headers, { rowId: nextRowId, key: "", value: "" }];
-                setNextRowId((n) => n + 1);
-                setHeaders(updated);
-                commit({
-                  method,
-                  url,
-                  headers: updated,
-                  queryRows,
-                  bodyText,
-                  timeoutText,
-                  followRedirects,
-                });
-              }}
-            >
-              + Add header
-            </button>
-          ) : null}
-        </div>
-        {headers.map((row, idx) => {
-          const hExprErr = httpExpressionErrors.get(`h:${row.rowId}`) ?? null;
-          const hHintId = `${baseHintId}-h-${row.rowId}`;
-          return (
-            <div key={row.rowId} className={styles.settingsFieldGroup}>
-              <div className={styles.settingsKvRow}>
-                <input
-                  type="text"
-                  className={styles.settingsInput}
-                  placeholder="Name"
-                  aria-label={`Header ${idx + 1} name`}
-                  value={row.key}
-                  disabled={!editable}
-                  onChange={(event) => {
-                    const updated = headers.map((r) =>
-                      r.rowId === row.rowId ? { ...r, key: event.target.value } : r,
-                    );
-                    setHeaders(updated);
-                    commit({
-                      method,
-                      url,
-                      headers: updated,
-                      queryRows,
-                      bodyText,
-                      timeoutText,
-                      followRedirects,
-                    });
-                  }}
-                />
-                <ExpressionInput
-                  className={styles.settingsInput}
-                  placeholder="Value"
-                  aria-label={`Header ${idx + 1} value`}
-                  aria-invalid={Boolean(hExprErr) || undefined}
-                  aria-describedby={hExprErr ? hHintId : undefined}
-                  value={row.value}
-                  disabled={!editable}
-                  sources={suggestionSources}
-                  onChange={(nextVal) => {
-                    const updated = headers.map((r) =>
-                      r.rowId === row.rowId ? { ...r, value: nextVal } : r,
-                    );
-                    setHeaders(updated);
-                    commit({
-                      method,
-                      url,
-                      headers: updated,
-                      queryRows,
-                      bodyText,
-                      timeoutText,
-                      followRedirects,
-                    });
-                  }}
-                />
-                {editable ? (
-                  <button
-                    type="button"
-                    className={styles.settingsRemoveButton}
-                    aria-label={`Remove header ${idx + 1}`}
-                    title="Remove"
-                    onClick={() => {
-                      const updated = headers.filter((r) => r.rowId !== row.rowId);
-                      setHeaders(updated);
-                      commit({
-                        method,
-                        url,
-                        headers: updated,
-                        queryRows,
-                        bodyText,
-                        timeoutText,
-                        followRedirects,
-                      });
-                    }}
-                  >
-                    ✕
-                  </button>
-                ) : null}
-              </div>
-              {hExprErr ? (
-                <ExpressionErrorHint id={hHintId} text={row.value} error={hExprErr} />
-              ) : (
-                <ExpressionPreview
-                  state={httpPreviews.get(`h:${row.rowId}`)}
-                  fieldPath={row.key.trim() ? `headers.${row.key.trim()}` : undefined}
-                />
-              )}
-            </div>
-          );
-        })}
-        {(headerRowError ?? paramErrors.headers) ? (
-          <p className={styles.settingsFieldError} role="alert">
-            {headerRowError ?? paramErrors.headers}
-          </p>
-        ) : null}
-      </div>
-
-      <div className={styles.settingsFieldGroup}>
-        <div className={styles.settingsSubHeader}>
-          <span className={styles.settingsLabelRow}>
-            <span className={styles.settingsLabel}>Query parameters</span>
-            {queryRows.some((row) => containsExpression(row.value)) ? <ExpressionBadge /> : null}
-          </span>
-          {editable ? (
-            <button
-              type="button"
-              className={styles.settingsAddRowButton}
-              onClick={() => {
-                const updated = [...queryRows, { rowId: nextRowId, key: "", value: "" }];
-                setNextRowId((n) => n + 1);
-                setQueryRows(updated);
-                commit({
-                  method,
-                  url,
-                  headers,
-                  queryRows: updated,
-                  bodyText,
-                  timeoutText,
-                  followRedirects,
-                });
-              }}
-            >
-              + Add query
-            </button>
-          ) : null}
-        </div>
-        {queryRows.map((row, idx) => {
-          const qExprErr = httpExpressionErrors.get(`q:${row.rowId}`) ?? null;
-          const qHintId = `${baseHintId}-q-${row.rowId}`;
-          return (
-            <div key={row.rowId} className={styles.settingsFieldGroup}>
-              <div className={styles.settingsKvRow}>
-                <input
-                  type="text"
-                  className={styles.settingsInput}
-                  placeholder="Name"
-                  aria-label={`Query ${idx + 1} name`}
-                  value={row.key}
-                  disabled={!editable}
-                  onChange={(event) => {
-                    const updated = queryRows.map((r) =>
-                      r.rowId === row.rowId ? { ...r, key: event.target.value } : r,
-                    );
-                    setQueryRows(updated);
-                    commit({
-                      method,
-                      url,
-                      headers,
-                      queryRows: updated,
-                      bodyText,
-                      timeoutText,
-                      followRedirects,
-                    });
-                  }}
-                />
-                <ExpressionInput
-                  className={styles.settingsInput}
-                  placeholder="Value"
-                  aria-label={`Query ${idx + 1} value`}
-                  aria-invalid={Boolean(qExprErr) || undefined}
-                  aria-describedby={qExprErr ? qHintId : undefined}
-                  value={row.value}
-                  disabled={!editable}
-                  sources={suggestionSources}
-                  onChange={(nextVal) => {
-                    const updated = queryRows.map((r) =>
-                      r.rowId === row.rowId ? { ...r, value: nextVal } : r,
-                    );
-                    setQueryRows(updated);
-                    commit({
-                      method,
-                      url,
-                      headers,
-                      queryRows: updated,
-                      bodyText,
-                      timeoutText,
-                      followRedirects,
-                    });
-                  }}
-                />
-                {editable ? (
-                  <button
-                    type="button"
-                    className={styles.settingsRemoveButton}
-                    aria-label={`Remove query ${idx + 1}`}
-                    title="Remove"
-                    onClick={() => {
-                      const updated = queryRows.filter((r) => r.rowId !== row.rowId);
-                      setQueryRows(updated);
-                      commit({
-                        method,
-                        url,
-                        headers,
-                        queryRows: updated,
-                        bodyText,
-                        timeoutText,
-                        followRedirects,
-                      });
-                    }}
-                  >
-                    ✕
-                  </button>
-                ) : null}
-              </div>
-              {qExprErr ? (
-                <ExpressionErrorHint id={qHintId} text={row.value} error={qExprErr} />
-              ) : (
-                <ExpressionPreview
-                  state={httpPreviews.get(`q:${row.rowId}`)}
-                  fieldPath={row.key.trim() ? `query.${row.key.trim()}` : undefined}
-                />
-              )}
-            </div>
-          );
-        })}
-        {(queryRowError ?? paramErrors.query) ? (
-          <p className={styles.settingsFieldError} role="alert">
-            {queryRowError ?? paramErrors.query}
-          </p>
-        ) : null}
-      </div>
-
-      {supportsBody ? (
-        <div className={styles.settingsFieldGroup}>
-          <div className={styles.settingsLabelRow}>
-            <label htmlFor={bodyId} className={styles.settingsLabel}>
-              Body (JSON)
-            </label>
-            {containsExpression(bodyText) ? <ExpressionBadge /> : null}
-          </div>
-          <ExpressionInput
-            id={bodyId}
-            className={styles.settingsTextarea}
-            multiline={true}
-            rows={4}
-            spellCheck={false}
-            placeholder='{"key": "value"}'
-            aria-invalid={Boolean(bodyError || bodyExprError) || undefined}
-            aria-describedby={showBodyExprHint ? bodyExprHintId : undefined}
-            value={bodyText}
-            disabled={!editable}
-            sources={suggestionSources}
-            onChange={(nextBody) => {
-              setBodyText(nextBody);
-              commit({
-                method,
-                url,
-                headers,
-                queryRows,
-                bodyText: nextBody,
-                timeoutText,
-                followRedirects,
-              });
-            }}
-          />
-          {bodyError ? (
-            <p className={styles.settingsFieldError} role="alert">
-              {bodyError}
-            </p>
-          ) : null}
-          {showBodyExprHint && bodyExprError ? (
-            <ExpressionErrorHint id={bodyExprHintId} text={bodyText} error={bodyExprError} />
-          ) : null}
-          {!showBodyExprHint && !bodyError ? (
-            <ExpressionPreview state={httpPreviews.get("body")} fieldPath="body" />
-          ) : null}
-        </div>
-      ) : null}
-
-      <div className={styles.settingsFieldGroup}>
-        <label htmlFor={timeoutId} className={styles.settingsLabel}>
-          Timeout (seconds)
-        </label>
-        <input
-          id={timeoutId}
-          type="number"
-          min={1}
-          max={30}
-          step={1}
-          className={styles.settingsInput}
-          value={timeoutText}
-          disabled={!editable}
-          onChange={(event) => {
-            const nextTimeout = event.target.value;
-            setTimeoutText(nextTimeout);
-            commit({
-              method,
-              url,
-              headers,
-              queryRows,
-              bodyText,
-              timeoutText: nextTimeout,
-              followRedirects,
-            });
-          }}
-        />
-        {(timeoutError ?? paramErrors.timeoutMs) ? (
-          <p className={styles.settingsFieldError} role="alert">
-            {timeoutError ?? paramErrors.timeoutMs}
-          </p>
-        ) : null}
-      </div>
-
-      <label htmlFor={redirectsId} className={styles.settingsCheckboxLabel}>
-        <input
-          id={redirectsId}
-          type="checkbox"
-          checked={followRedirects}
-          disabled={!editable}
-          onChange={(event) => {
-            const nextFollow = event.target.checked;
-            setFollowRedirects(nextFollow);
-            commit({
-              method,
-              url,
-              headers,
-              queryRows,
-              bodyText,
-              timeoutText,
-              followRedirects: nextFollow,
-            });
-          }}
-        />
-        <span>Follow redirects</span>
-      </label>
-    </div>
-  );
-}
-
 function mapWebhookErrorMessage(kind: string): string {
   switch (kind) {
     case "forbidden":
@@ -1659,6 +936,9 @@ function StepSettingsForm({
   node,
   allNodes,
   editable,
+  parameterSchema = null,
+  loadingNodeTypes = false,
+  onRetryLoadNodeTypes,
   workspaceSlug,
   workflowId,
   graph,
@@ -1796,10 +1076,6 @@ function StepSettingsForm({
 
       <div className={styles.settingsDivider} />
 
-      {node.type === "manualTrigger" ? (
-        <p className={styles.settingsInfoText}>Runs when you press Run. No settings needed.</p>
-      ) : null}
-
       {node.type === "webhookTrigger" ? (
         <WebhookSettingsFields
           node={node}
@@ -1847,24 +1123,48 @@ function StepSettingsForm({
         />
       ) : null}
 
-      {node.type === "httpRequest" ? (
-        <HttpSettingsFields
-          node={node}
-          editable={editable}
-          workspaceSlug={workspaceSlug}
-          workflowId={workflowId}
-          graph={graph}
-          sampleRunId={sampleRunId}
-          hasSampleRunForNode={hasSampleRunForNode}
-          onUpdateParameters={onUpdateParameters}
-          onLocalErrorChange={setChildError}
-          validateExpressions={validateExpressions}
-          previewExpressions={previewExpressions}
-          suggestionSources={suggestionSources}
-        />
+      {node.type !== "set" && node.type !== "if" ? (
+        parameterSchema ? (
+          <SchemaForm
+            schema={parameterSchema}
+            nodeId={node.id}
+            parameters={node.parameters}
+            editable={editable}
+            workspaceSlug={workspaceSlug}
+            workflowId={workflowId}
+            graph={graph}
+            sampleRunId={sampleRunId}
+            hasSampleRunForNode={hasSampleRunForNode}
+            onUpdateParameters={onUpdateParameters}
+            onLocalErrorChange={setChildError}
+            validateExpressions={validateExpressions}
+            previewExpressions={previewExpressions}
+            suggestionSources={suggestionSources}
+          />
+        ) : (
+          <div className={styles.settingsFieldGroup}>
+            <p className={styles.settingsFieldError} role="alert">
+              Could not load settings
+            </p>
+            {onRetryLoadNodeTypes ? (
+              <div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  loading={loadingNodeTypes}
+                  onClick={onRetryLoadNodeTypes}
+                >
+                  Retry
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        )
       ) : null}
 
-      {node.type === "set" || node.type === "if" || node.type === "httpRequest" ? (
+      {node.type === "set" ||
+      node.type === "if" ||
+      (parameterSchema !== null && schemaAllowsExpressions(parameterSchema)) ? (
         <>
           <p className={styles.settingsHint}>
             Insert data with {"{{ }}"}, e.g. {"{{ $json.body.email }}"} or{" "}

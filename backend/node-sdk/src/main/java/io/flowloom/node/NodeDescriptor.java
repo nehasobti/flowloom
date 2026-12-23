@@ -10,7 +10,8 @@ public record NodeDescriptor(
     String defaultName,
     String description,
     NodeGroup group,
-    String icon) {
+    String icon,
+    ParameterSchema parameters) {
 
   public NodeDescriptor {
     Objects.requireNonNull(type, "type");

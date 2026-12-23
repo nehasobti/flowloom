@@ -1,9 +1,7 @@
-import type { WorkflowNode, WorkflowNodeType } from "@/lib/workflow-types";
+import { validateParameters, type ParameterSchema } from "@/lib/canvas/parameter-schema";
+import type { GraphErrorResponse, WorkflowNode, WorkflowNodeType } from "@/lib/workflow-types";
 
 export const MAX_NODE_NAME_CODE_POINTS = 100;
-export const DEFAULT_HTTP_TIMEOUT_SECONDS = 10;
-export const MIN_HTTP_TIMEOUT_MS = 1;
-export const MAX_HTTP_TIMEOUT_MS = 30_000;
 
 export type ValueKind = "text" | "number" | "boolean";
 
@@ -20,18 +18,8 @@ export type IfOperator = (typeof IF_OPERATORS)[number]["value"];
 
 const VALID_IF_OPERATORS = new Set<string>(IF_OPERATORS.map((op) => op.value));
 
-export const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
-export type HttpMethod = (typeof HTTP_METHODS)[number];
-
-const VALID_HTTP_METHODS = new Set<string>(HTTP_METHODS);
-const BODY_HTTP_METHODS = new Set<string>(["POST", "PUT", "PATCH"]);
-
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-export function httpMethodSupportsBody(method: string): boolean {
-  return BODY_HTTP_METHODS.has(method.toUpperCase());
 }
 
 export function ifOperatorNeedsValue(operator: string): boolean {
@@ -122,19 +110,6 @@ export function isSingleExpression(text: string): boolean {
   return trimmed.slice(2, close).trim().length > 0;
 }
 
-function containsUnclosedExpressionInJson(value: unknown): boolean {
-  if (typeof value === "string") {
-    return hasUnclosedExpression(value);
-  }
-  if (Array.isArray(value)) {
-    return value.some((item) => containsUnclosedExpressionInJson(item));
-  }
-  if (isPlainObject(value)) {
-    return Object.values(value).some((v) => containsUnclosedExpressionInJson(v));
-  }
-  return false;
-}
-
 export function formatValueForInput(value: unknown, kind: ValueKind): string {
   if (kind === "boolean") {
     return value === true ? "true" : "false";
@@ -181,27 +156,6 @@ export function parseTypedValue(raw: string, kind: ValueKind): ParseTypedValueRe
   return { ok: true, value: parsed };
 }
 
-export function timeoutMsToSeconds(timeoutMs: unknown): string {
-  if (typeof timeoutMs === "number" && Number.isFinite(timeoutMs) && timeoutMs > 0) {
-    return String(Math.round((timeoutMs / 1000) * 1000) / 1000);
-  }
-  return String(DEFAULT_HTTP_TIMEOUT_SECONDS);
-}
-
-export type ParseTimeoutResult = { ok: true; timeoutMs: number } | { ok: false; error: string };
-
-export function parseTimeoutSeconds(raw: string): ParseTimeoutResult {
-  const trimmed = raw.trim();
-  if (trimmed.length === 0) {
-    return { ok: false, error: "Enter a whole number from 1 to 30" };
-  }
-  const seconds = Number(trimmed);
-  if (!Number.isInteger(seconds) || seconds < 1 || seconds > 30) {
-    return { ok: false, error: "Enter a whole number from 1 to 30" };
-  }
-  return { ok: true, timeoutMs: seconds * 1000 };
-}
-
 export function validateNodeName(
   name: string,
   nodeId: string,
@@ -225,29 +179,16 @@ export function validateNodeName(
   return null;
 }
 
-function hasUserInfoInUrl(rawUrl: string, parsed: URL): boolean {
-  if (parsed.username !== "" || parsed.password !== "") {
-    return true;
-  }
-  const schemeEnd = rawUrl.indexOf("://");
-  if (schemeEnd < 0) {
-    return false;
-  }
-  const afterScheme = rawUrl.slice(schemeEnd + 3);
-  const slashIdx = afterScheme.search(/[/?#]/);
-  const authority = slashIdx >= 0 ? afterScheme.slice(0, slashIdx) : afterScheme;
-  return authority.includes("@");
-}
-
 export function validateStepSettings(
   type: WorkflowNodeType,
   parameters: Record<string, unknown>,
+  schema?: ParameterSchema | null,
 ): Record<string, string> {
-  const errors: Record<string, string> = {};
-
-  if (type === "manualTrigger" || type === "webhookTrigger") {
-    return errors;
+  if (schema) {
+    return validateParameters(schema, parameters);
   }
+
+  const errors: Record<string, string> = {};
 
   if (type === "set") {
     const rawValues = parameters.values;
@@ -315,112 +256,6 @@ export function validateStepSettings(
     return errors;
   }
 
-  // httpRequest
-  const rawMethod = parameters.method ?? "GET";
-  let method = "GET";
-  if (typeof rawMethod !== "string" || !VALID_HTTP_METHODS.has(rawMethod.trim().toUpperCase())) {
-    errors.method = "Choose a valid HTTP method";
-  } else {
-    method = rawMethod.trim().toUpperCase();
-  }
-
-  const rawUrl = parameters.url;
-  if (typeof rawUrl !== "string" || rawUrl.trim().length === 0) {
-    errors.url = "Enter a URL";
-  } else if (hasUnclosedExpression(rawUrl)) {
-    errors.url = UNCLOSED_EXPRESSION_ERROR;
-  } else if (!containsExpression(rawUrl)) {
-    const trimmedUrl = rawUrl.trim();
-    try {
-      const parsed = new URL(trimmedUrl);
-      if (
-        (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
-        parsed.hostname.trim().length === 0
-      ) {
-        errors.url = "Enter a valid http or https URL";
-      } else if (hasUserInfoInUrl(trimmedUrl, parsed)) {
-        errors.url = "URL cannot include a username or password";
-      }
-    } catch {
-      errors.url = "Enter a valid http or https URL";
-    }
-  }
-
-  if ("headers" in parameters && parameters.headers !== undefined && parameters.headers !== null) {
-    if (!isPlainObject(parameters.headers)) {
-      errors.headers = "Headers must be key-value pairs";
-    } else {
-      for (const [key, val] of Object.entries(parameters.headers)) {
-        if (key.trim().length === 0) {
-          errors.headers = "Every header needs a name";
-          break;
-        }
-        if (typeof val !== "string") {
-          errors.headers = "Header values must be text";
-          break;
-        }
-        if (hasUnclosedExpression(val)) {
-          errors.headers = UNCLOSED_EXPRESSION_ERROR;
-          break;
-        }
-      }
-    }
-  }
-
-  if ("query" in parameters && parameters.query !== undefined && parameters.query !== null) {
-    if (!isPlainObject(parameters.query)) {
-      errors.query = "Query parameters must be key-value pairs";
-    } else {
-      for (const [key, val] of Object.entries(parameters.query)) {
-        if (key.trim().length === 0) {
-          errors.query = "Every query parameter needs a name";
-          break;
-        }
-        if (typeof val !== "string" && typeof val !== "number" && typeof val !== "boolean") {
-          errors.query = "Query values must be text, number, or true/false";
-          break;
-        }
-        if (typeof val === "string" && hasUnclosedExpression(val)) {
-          errors.query = UNCLOSED_EXPRESSION_ERROR;
-          break;
-        }
-      }
-    }
-  }
-
-  if ("body" in parameters && parameters.body !== undefined && parameters.body !== null) {
-    if (!BODY_HTTP_METHODS.has(method)) {
-      errors.body = "Body is only allowed for POST, PUT, or PATCH";
-    } else if (containsUnclosedExpressionInJson(parameters.body)) {
-      errors.body = UNCLOSED_EXPRESSION_ERROR;
-    }
-  }
-
-  if (
-    "timeoutMs" in parameters &&
-    parameters.timeoutMs !== undefined &&
-    parameters.timeoutMs !== null
-  ) {
-    const t = parameters.timeoutMs;
-    if (
-      typeof t !== "number" ||
-      !Number.isInteger(t) ||
-      t < MIN_HTTP_TIMEOUT_MS ||
-      t > MAX_HTTP_TIMEOUT_MS
-    ) {
-      errors.timeoutMs = "Timeout must be between 1 and 30 seconds";
-    }
-  }
-
-  if (
-    "followRedirects" in parameters &&
-    parameters.followRedirects !== undefined &&
-    parameters.followRedirects !== null &&
-    typeof parameters.followRedirects !== "boolean"
-  ) {
-    errors.followRedirects = "Must be true or false";
-  }
-
   return errors;
 }
 
@@ -433,10 +268,15 @@ export interface NodeSettingsProblem {
 
 export function collectSettingsProblems(
   nodes: readonly WorkflowNode[],
+  schemasByType?: ReadonlyMap<WorkflowNodeType, ParameterSchema>,
 ): Map<string, NodeSettingsProblem> {
   const result = new Map<string, NodeSettingsProblem>();
   for (const node of nodes) {
-    const fields = validateStepSettings(node.type, node.parameters);
+    const fields = validateStepSettings(
+      node.type,
+      node.parameters,
+      schemasByType?.get(node.type) ?? null,
+    );
     const messages = Object.values(fields);
     if (messages.length > 0) {
       result.set(node.id, {
@@ -448,4 +288,18 @@ export function collectSettingsProblems(
     }
   }
   return result;
+}
+
+export function dedupeServerParameterErrors(
+  draftErrors: readonly GraphErrorResponse[],
+  settingsProblems: ReadonlyMap<string, NodeSettingsProblem>,
+): GraphErrorResponse[] {
+  return draftErrors.filter(
+    (err) =>
+      !(
+        err.code === "PARAMETER_INVALID" &&
+        err.nodeId !== null &&
+        settingsProblems.has(err.nodeId)
+      ),
+  );
 }
