@@ -496,4 +496,51 @@ describe("SchemaForm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
+
+  it("shows hidden field error with Remove button for editors and message only for viewers (GET with stored body)", () => {
+    const onUpdateParameters = vi.fn();
+    const { rerender } = render(
+      <SchemaForm
+        schema={HTTP_SCHEMA}
+        nodeId="h-get-body"
+        parameters={{
+          method: "GET",
+          url: "https://api.example.com/items",
+          body: { stale: true },
+        }}
+        editable={true}
+        onUpdateParameters={onUpdateParameters}
+        onLocalErrorChange={vi.fn()}
+        suggestionSources={EMPTY_SOURCES}
+      />,
+    );
+
+    expect(screen.getByText("Body is only allowed for POST, PUT, or PATCH")).toBeTruthy();
+    const removeBtn = screen.getByRole("button", { name: "Remove Body (JSON)" });
+    fireEvent.click(removeBtn);
+    expect(onUpdateParameters).toHaveBeenCalledWith(
+      "h-get-body",
+      { method: "GET", url: "https://api.example.com/items" },
+      { merge: false },
+    );
+
+    // Viewer sees the message without the Remove button
+    rerender(
+      <SchemaForm
+        schema={HTTP_SCHEMA}
+        nodeId="h-get-body"
+        parameters={{
+          method: "GET",
+          url: "https://api.example.com/items",
+          body: { stale: true },
+        }}
+        editable={false}
+        onUpdateParameters={vi.fn()}
+        onLocalErrorChange={vi.fn()}
+        suggestionSources={EMPTY_SOURCES}
+      />,
+    );
+    expect(screen.getByText("Body is only allowed for POST, PUT, or PATCH")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Remove Body (JSON)" })).toBeNull();
+  });
 });

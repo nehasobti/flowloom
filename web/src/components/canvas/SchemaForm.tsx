@@ -1,8 +1,15 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Button } from "@/components/Button";
+import type { DataFieldPayload } from "@/lib/canvas/data-fields";
+import type { DataInsertTargetHandle } from "@/lib/canvas/data-insert";
 import type { SuggestionSources } from "@/lib/canvas/expression-suggest";
-import { UNCLOSED_EXPRESSION_ERROR, hasUnclosedExpression } from "@/lib/canvas/expression-text";
+import {
+  UNCLOSED_EXPRESSION_ERROR,
+  containsUnclosedExpressionInJson,
+  hasUnclosedExpression,
+} from "@/lib/canvas/expression-text";
 import {
   durationMsToSeconds,
   isFieldVisible,
@@ -53,11 +60,19 @@ export interface SchemaFormProps {
   graph?: WorkflowGraph;
   sampleRunId?: string | null;
   hasSampleRunForNode?: boolean;
-  onUpdateParameters: (nodeId: string, parameters: Record<string, unknown>) => void;
+  onUpdateParameters: (
+    nodeId: string,
+    parameters: Record<string, unknown>,
+    options?: { merge?: boolean },
+  ) => void;
   onLocalErrorChange: (error: string | null) => void;
   validateExpressions?: ValidateExpressionsFn;
   previewExpressions?: PreviewExpressionsFn;
   suggestionSources: SuggestionSources;
+  onRegisterInsertHandler?: (
+    handler: ((payload: DataFieldPayload) => string | null) | null,
+  ) => void;
+  onDataInsertNotice?: (message: string | null) => void;
 }
 
 function initialKeyValueRows(
@@ -317,8 +332,46 @@ export function SchemaForm({
   validateExpressions,
   previewExpressions,
   suggestionSources,
+  onRegisterInsertHandler,
+  onDataInsertNotice,
 }: SchemaFormProps) {
   const baseId = useId();
+  const dataTargetsRef = useRef<Map<string, DataInsertTargetHandle>>(new Map());
+  const lastFocusedTargetIdRef = useRef<string | null>(null);
+
+  const handleRegisterDataTarget = useCallback(
+    (targetId: string, handle: DataInsertTargetHandle | null) => {
+      if (handle) {
+        dataTargetsRef.current.set(targetId, handle);
+      } else {
+        dataTargetsRef.current.delete(targetId);
+      }
+    },
+    [],
+  );
+
+  const handleFocusDataTarget = useCallback((targetId: string) => {
+    lastFocusedTargetIdRef.current = targetId;
+  }, []);
+
+  useEffect(() => {
+    if (!onRegisterInsertHandler) {
+      return;
+    }
+    const insertHandler = (payload: DataFieldPayload): string | null => {
+      const targetId = lastFocusedTargetIdRef.current;
+      const target = targetId ? dataTargetsRef.current.get(targetId) : undefined;
+      if (!target) {
+        return "Click a setting first, then choose a field";
+      }
+      const res = target.insert(payload);
+      return res.ok ? null : res.reason;
+    };
+    onRegisterInsertHandler(insertHandler);
+    return () => {
+      onRegisterInsertHandler(null);
+    };
+  }, [onRegisterInsertHandler]);
   const fieldsByKey = useMemo(() => {
     const map = new Map<string, ParameterField>();
     for (const field of schema.fields) {
@@ -577,6 +630,7 @@ export function SchemaForm({
     next: FormDraftState,
     touchedFieldKey: string,
     forceWriteKeys?: ReadonlySet<string>,
+    options?: { merge?: boolean },
   ) => {
     // Preserve any unknown extra keys AND every untouched field already stored in parameters.
     const nextParams: Record<string, unknown> = { ...parameters };
@@ -653,19 +707,21 @@ export function SchemaForm({
           delete lastValidJsonRef.current[field.key];
           delete nextParams[field.key];
           nextJsonErrors[field.key] = null;
-        } else if (field.expressions && hasUnclosedExpression(rawText)) {
-          nextJsonErrors[field.key] = UNCLOSED_EXPRESSION_ERROR;
-          if (field.key in lastValidJsonRef.current) {
-            nextParams[field.key] = lastValidJsonRef.current[field.key];
-          } else {
-            delete nextParams[field.key];
-          }
         } else {
           try {
             const parsed = JSON.parse(trimmed);
-            lastValidJsonRef.current[field.key] = parsed;
-            nextParams[field.key] = parsed;
-            nextJsonErrors[field.key] = null;
+            if (field.expressions && containsUnclosedExpressionInJson(parsed)) {
+              nextJsonErrors[field.key] = UNCLOSED_EXPRESSION_ERROR;
+              if (field.key in lastValidJsonRef.current) {
+                nextParams[field.key] = lastValidJsonRef.current[field.key];
+              } else {
+                delete nextParams[field.key];
+              }
+            } else {
+              lastValidJsonRef.current[field.key] = parsed;
+              nextParams[field.key] = parsed;
+              nextJsonErrors[field.key] = null;
+            }
           } catch {
             nextJsonErrors[field.key] = field.invalidJsonMessage;
             if (field.key in lastValidJsonRef.current) {
@@ -745,7 +801,28 @@ export function SchemaForm({
     });
     setJsonErrors(nextJsonErrors);
     setDurationErrors(nextDurationErrors);
-    onUpdateParameters(nodeId, nextParams);
+    if (options) {
+      onUpdateParameters(nodeId, nextParams, options);
+    } else {
+      onUpdateParameters(nodeId, nextParams);
+    }
+  };
+
+  const handleRemoveHiddenField = (fieldKey: string) => {
+    if (!editable) {
+      return;
+    }
+    const nextParams: Record<string, unknown> = { ...parameters };
+    delete nextParams[fieldKey];
+    delete initialOriginalJsonRef.current[fieldKey];
+    delete lastValidJsonRef.current[fieldKey];
+    setFormState((prev) => ({
+      ...prev,
+      jsonTexts: { ...prev.jsonTexts, [fieldKey]: "" },
+      jsonTouched: { ...prev.jsonTouched, [fieldKey]: true },
+    }));
+    setJsonErrors((prev) => ({ ...prev, [fieldKey]: null }));
+    onUpdateParameters(nodeId, nextParams, { merge: false });
   };
 
   if (schema.fields.length === 0) {
@@ -756,6 +833,25 @@ export function SchemaForm({
     <div className={styles.settingsFields}>
       {schema.fields.map((field) => {
         if (!isFieldVisible(field, effectiveVisibilityParams, fieldsByKey)) {
+          const hiddenError = paramErrors[field.key];
+          if (hiddenError) {
+            return (
+              <div key={field.key} className={styles.settingsFieldGroup} role="alert">
+                <p className={styles.settingsFieldError}>{hiddenError}</p>
+                {editable ? (
+                  <div>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => handleRemoveHiddenField(field.key)}
+                    >
+                      Remove {field.label}
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            );
+          }
           return null;
         }
         const fieldId = `${baseId}-${field.key}`;
@@ -819,13 +915,19 @@ export function SchemaForm({
               exprError={field.expressions ? (expressionErrors.get(field.key) ?? null) : null}
               previewState={previews.get(field.key)}
               suggestionSources={suggestionSources}
-              onChange={(nextVal) => {
+              dataTargetId={field.key}
+              onFocusDataTarget={handleFocusDataTarget}
+              onRegisterDataTarget={handleRegisterDataTarget}
+              onDataInsertNotice={onDataInsertNotice}
+              onChange={(nextVal, opts) => {
                 commit(
                   {
                     ...formState,
                     textValues: { ...formState.textValues, [field.key]: nextVal },
                   },
                   field.key,
+                  undefined,
+                  opts?.fromDataInsert ? { merge: false } : undefined,
                 );
               }}
             />
@@ -834,10 +936,12 @@ export function SchemaForm({
 
         if (field.kind === "keyValue") {
           const rows = formState.kvRows[field.key] ?? [];
-          const updateKvRows = (updated: KeyValueRowState[]) => {
+          const updateKvRows = (updated: KeyValueRowState[], opts?: { merge?: boolean }) => {
             commit(
               { ...formState, kvRows: { ...formState.kvRows, [field.key]: updated } },
               field.key,
+              undefined,
+              opts,
             );
           };
           return (
@@ -851,6 +955,9 @@ export function SchemaForm({
               expressionErrors={expressionErrors}
               previews={previews}
               suggestionSources={suggestionSources}
+              onFocusDataTarget={handleFocusDataTarget}
+              onRegisterDataTarget={handleRegisterDataTarget}
+              onDataInsertNotice={onDataInsertNotice}
               onAddRow={() => {
                 const updated: KeyValueRowState[] = [
                   ...rows,
@@ -868,11 +975,12 @@ export function SchemaForm({
               onUpdateRowKey={(rowId, nextKey) => {
                 updateKvRows(rows.map((r) => (r.rowId === rowId ? { ...r, key: nextKey } : r)));
               }}
-              onUpdateRowValue={(rowId, nextVal) => {
+              onUpdateRowValue={(rowId, nextVal, opts) => {
                 updateKvRows(
                   rows.map((r) =>
                     r.rowId === rowId ? { ...r, value: nextVal, valueTouched: true } : r,
                   ),
+                  opts?.fromDataInsert ? { merge: false } : undefined,
                 );
               }}
               onRemoveRow={(rowId) => {
@@ -894,7 +1002,11 @@ export function SchemaForm({
               exprError={field.expressions ? (expressionErrors.get(field.key) ?? null) : null}
               previewState={previews.get(field.key)}
               suggestionSources={suggestionSources}
-              onChange={(nextText) => {
+              dataTargetId={field.key}
+              onFocusDataTarget={handleFocusDataTarget}
+              onRegisterDataTarget={handleRegisterDataTarget}
+              onDataInsertNotice={onDataInsertNotice}
+              onChange={(nextText, opts) => {
                 commit(
                   {
                     ...formState,
@@ -902,6 +1014,8 @@ export function SchemaForm({
                     jsonTouched: { ...formState.jsonTouched, [field.key]: true },
                   },
                   field.key,
+                  undefined,
+                  opts?.fromDataInsert ? { merge: false } : undefined,
                 );
               }}
             />
@@ -954,10 +1068,12 @@ export function SchemaForm({
 
         if (field.kind === "typedMap") {
           const rows = formState.typedMapRows[field.key] ?? [];
-          const updateRows = (updated: TypedMapRowState[]) => {
+          const updateRows = (updated: TypedMapRowState[], opts?: { merge?: boolean }) => {
             commit(
               { ...formState, typedMapRows: { ...formState.typedMapRows, [field.key]: updated } },
               field.key,
+              undefined,
+              opts,
             );
           };
           return (
@@ -972,6 +1088,9 @@ export function SchemaForm({
               expressionErrors={expressionErrors}
               previews={previews}
               suggestionSources={suggestionSources}
+              onFocusDataTarget={handleFocusDataTarget}
+              onRegisterDataTarget={handleRegisterDataTarget}
+              onDataInsertNotice={onDataInsertNotice}
               onAddRow={() => {
                 const updated: TypedMapRowState[] = [
                   ...rows,
@@ -1016,13 +1135,14 @@ export function SchemaForm({
                   }),
                 );
               }}
-              onUpdateRowValue={(rowId, nextRaw) => {
+              onUpdateRowValue={(rowId, nextRaw, opts) => {
                 updateRows(
                   rows.map((r) =>
                     r.rowId === rowId
                       ? { ...r, rawValue: nextRaw, readOnlyJson: false, valueTouched: true }
                       : r,
                   ),
+                  opts?.fromDataInsert ? { merge: false } : undefined,
                 );
               }}
               onRemoveRow={(rowId) => {
@@ -1055,6 +1175,10 @@ export function SchemaForm({
             }
             previewState={previews.get(field.key)}
             suggestionSources={suggestionSources}
+            dataTargetId={field.key}
+            onFocusDataTarget={handleFocusDataTarget}
+            onRegisterDataTarget={handleRegisterDataTarget}
+            onDataInsertNotice={onDataInsertNotice}
             onChangeKind={(nextKind: ValueKind) => {
               const nextRaw = tvState.readOnlyJson
                 ? nextKind === "boolean"
@@ -1082,7 +1206,7 @@ export function SchemaForm({
                 field.key,
               );
             }}
-            onChangeValue={(nextRaw) => {
+            onChangeValue={(nextRaw, opts) => {
               commit(
                 {
                   ...formState,
@@ -1097,6 +1221,8 @@ export function SchemaForm({
                   },
                 },
                 field.key,
+                undefined,
+                opts?.fromDataInsert ? { merge: false } : undefined,
               );
             }}
           />

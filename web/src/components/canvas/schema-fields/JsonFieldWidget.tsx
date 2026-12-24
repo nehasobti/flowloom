@@ -1,5 +1,6 @@
 "use client";
 
+import type { DataTargetProps } from "@/lib/canvas/data-insert";
 import type { SuggestionSources } from "@/lib/canvas/expression-suggest";
 import { containsExpression } from "@/lib/canvas/expression-text";
 import type { JsonSchemaField } from "@/lib/canvas/parameter-schema";
@@ -11,7 +12,7 @@ import { ExpressionInput } from "../ExpressionSuggestions";
 import styles from "../WorkflowCanvas.module.css";
 import { ExpressionBadge } from "./ExpressionBadge";
 
-export interface JsonFieldWidgetProps {
+export interface JsonFieldWidgetProps extends DataTargetProps {
   field: JsonSchemaField;
   fieldId: string;
   value: string;
@@ -20,7 +21,7 @@ export interface JsonFieldWidgetProps {
   exprError: ExpressionSyntaxError | null;
   previewState?: FieldPreviewState;
   suggestionSources: SuggestionSources;
-  onChange: (nextText: string) => void;
+  onChange: (nextText: string, options?: { fromDataInsert?: boolean }) => void;
 }
 
 export function JsonFieldWidget({
@@ -33,6 +34,10 @@ export function JsonFieldWidget({
   previewState,
   suggestionSources,
   onChange,
+  dataTargetId,
+  onFocusDataTarget,
+  onRegisterDataTarget,
+  onDataInsertNotice,
 }: JsonFieldWidgetProps) {
   const showExprHint = Boolean(exprError && !error);
   const exprHintId = `${fieldId}-expr-err`;
@@ -58,6 +63,11 @@ export function JsonFieldWidget({
           value={value}
           disabled={!editable}
           sources={suggestionSources}
+          dataInsertKind="json-expression"
+          dataTargetId={dataTargetId}
+          onFocusDataTarget={onFocusDataTarget}
+          onRegisterDataTarget={onRegisterDataTarget}
+          onDataInsertNotice={onDataInsertNotice}
           onChange={onChange}
         />
       ) : (

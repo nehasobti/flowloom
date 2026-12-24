@@ -1,6 +1,18 @@
 "use client";
 
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  DATA_FIELD_DRAG_MIME,
+  parseDataFieldPayload,
+  type DataFieldPayload,
+} from "@/lib/canvas/data-fields";
+import {
+  applyInputTextEdit,
+  insertDataField,
+  type DataInsertResult,
+  type DataTargetProps,
+  type InsertTargetKind,
+} from "@/lib/canvas/data-insert";
 import {
   applySuggestion,
   buildSuggestions,
@@ -59,11 +71,11 @@ export function ExpressionSuggestions({
   );
 }
 
-export interface ExpressionInputProps {
+export interface ExpressionInputProps extends DataTargetProps {
   id?: string;
   className?: string;
   value: string;
-  onChange: (value: string) => void;
+  onChange: (value: string, options?: { fromDataInsert?: boolean }) => void;
   disabled?: boolean;
   placeholder?: string;
   multiline?: boolean;
@@ -73,6 +85,7 @@ export interface ExpressionInputProps {
   "aria-invalid"?: boolean;
   "aria-describedby"?: string;
   sources: SuggestionSources;
+  dataInsertKind?: InsertTargetKind;
 }
 
 export function ExpressionInput({
@@ -89,15 +102,34 @@ export function ExpressionInput({
   "aria-invalid": ariaInvalid,
   "aria-describedby": ariaDescribedBy,
   sources,
+  dataInsertKind,
+  dataTargetId,
+  onFocusDataTarget,
+  onRegisterDataTarget,
+  onDataInsertNotice,
 }: ExpressionInputProps) {
   const listboxId = useId();
   const fieldRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const pendingCursorRef = useRef<number | null>(null);
+  const pendingDataInsertRef = useRef(false);
+  const execChangeFiredRef = useRef(false);
+  const selectionRef = useRef<{ start: number; end: number; hasFocused: boolean }>({
+    start: value.length,
+    end: value.length,
+    hasFocused: false,
+  });
 
   const [focused, setFocused] = useState(false);
   const [cursor, setCursor] = useState<number>(value.length);
   const [activeIndex, setActiveIndex] = useState(0);
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const [focusTick, setFocusTick] = useState(0);
+
+  const latestRef = useRef({ value, onChange, disabled, dataInsertKind });
+  useEffect(() => {
+    latestRef.current = { value, onChange, disabled, dataInsertKind };
+  }, [dataInsertKind, disabled, onChange, value]);
 
   useLayoutEffect(() => {
     const nextCursor = pendingCursorRef.current;
@@ -110,7 +142,61 @@ export function ExpressionInput({
       el.focus();
       el.setSelectionRange(nextCursor, nextCursor);
     }
-  }, [value]);
+  }, [focusTick, value]);
+
+  const applyDataPayload = useCallback((payload: DataFieldPayload): DataInsertResult => {
+    const {
+      value: curVal,
+      onChange: curOnChange,
+      disabled: curDisabled,
+      dataInsertKind: curKind,
+    } = latestRef.current;
+    if (curDisabled || !curKind) {
+      return { ok: false, reason: "This setting cannot accept fields." };
+    }
+    const sel = selectionRef.current;
+    const start = sel.hasFocused ? sel.start : curVal.length;
+    const end = sel.hasFocused ? sel.end : curVal.length;
+    const res = insertDataField(curVal, curKind, payload, start, end);
+    if (!res.ok) {
+      return res;
+    }
+    pendingCursorRef.current = res.cursor;
+    selectionRef.current = { start: res.cursor, end: res.cursor, hasFocused: true };
+    setCursor(res.cursor);
+    setActiveIndex(0);
+    setDismissedKey(null);
+    setFocusTick((prev) => prev + 1);
+    applyInputTextEdit({
+      element: fieldRef.current,
+      currentText: curVal,
+      replaceStart: res.replaceStart,
+      replaceEnd: res.replaceEnd,
+      insertedText: res.insertedText,
+      nextFullText: res.text,
+      nextCursor: res.cursor,
+      onBeforeExecCommand: () => {
+        pendingDataInsertRef.current = true;
+        execChangeFiredRef.current = false;
+      },
+      didChangeFire: () => execChangeFiredRef.current,
+      onFallbackChange: (nextText) => {
+        pendingDataInsertRef.current = false;
+        curOnChange(nextText, { fromDataInsert: true });
+      },
+    });
+    return res;
+  }, []);
+
+  useEffect(() => {
+    if (!dataTargetId || !onRegisterDataTarget || !dataInsertKind || disabled) {
+      return;
+    }
+    onRegisterDataTarget(dataTargetId, { insert: applyDataPayload });
+    return () => {
+      onRegisterDataTarget(dataTargetId, null);
+    };
+  }, [applyDataPayload, dataInsertKind, dataTargetId, disabled, onRegisterDataTarget]);
 
   const context = useMemo(
     () => (focused && !disabled ? getSuggestionContext(value, cursor) : null),
@@ -137,16 +223,40 @@ export function ExpressionInput({
       return;
     }
     const applied = applySuggestion(value, context, suggestion);
+    const shouldAutoClose = !context.isClosed && value.slice(context.replaceTo).trim().length === 0;
+    const replaceStart = context.replaceFrom;
+    const replaceEnd = shouldAutoClose ? value.length : context.replaceTo;
+    const insertedText = shouldAutoClose ? `${suggestion.insertText} }}` : suggestion.insertText;
     pendingCursorRef.current = applied.cursor;
+    selectionRef.current = { start: applied.cursor, end: applied.cursor, hasFocused: true };
     setCursor(applied.cursor);
     setActiveIndex(0);
     setDismissedKey(null);
-    onChange(applied.text);
+    setFocusTick((prev) => prev + 1);
+    applyInputTextEdit({
+      element: fieldRef.current,
+      currentText: value,
+      replaceStart,
+      replaceEnd,
+      insertedText,
+      nextFullText: applied.text,
+      nextCursor: applied.cursor,
+      onBeforeExecCommand: () => {
+        pendingDataInsertRef.current = false;
+        execChangeFiredRef.current = false;
+      },
+      didChangeFire: () => execChangeFiredRef.current,
+      onFallbackChange: (nextText) => {
+        onChange(nextText);
+      },
+    });
   };
 
   const syncCursor = (target: HTMLInputElement | HTMLTextAreaElement) => {
-    const nextCursor = target.selectionStart ?? target.value.length;
-    setCursor(nextCursor);
+    const nextStart = target.selectionStart ?? target.value.length;
+    const nextEnd = target.selectionEnd ?? nextStart;
+    selectionRef.current = { start: nextStart, end: nextEnd, hasFocused: true };
+    setCursor(nextStart);
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
@@ -179,9 +289,13 @@ export function ExpressionInput({
     }
   };
 
+  const inputClassName = dragOver
+    ? `${className ?? ""} ${styles.dropTargetActive}`.trim()
+    : className;
+
   const sharedProps = {
     id,
-    className,
+    className: inputClassName,
     value,
     disabled,
     placeholder,
@@ -198,11 +312,17 @@ export function ExpressionInput({
     onFocus: (event: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       setFocused(true);
       syncCursor(event.currentTarget);
+      if (dataTargetId && dataInsertKind && !disabled) {
+        onFocusDataTarget?.(dataTargetId);
+      }
     },
     onBlur: () => {
       setFocused(false);
     },
     onClick: (event: React.MouseEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      syncCursor(event.currentTarget);
+    },
+    onSelect: (event: React.SyntheticEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       syncCursor(event.currentTarget);
     },
     onKeyUp: (event: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
@@ -217,13 +337,56 @@ export function ExpressionInput({
       }
     },
     onKeyDown: handleKeyDown,
+    onDragOver: (event: React.DragEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      if (disabled || !dataInsertKind) {
+        return;
+      }
+      if (event.dataTransfer.types.includes(DATA_FIELD_DRAG_MIME)) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+        setDragOver(true);
+      }
+    },
+    onDragLeave: () => {
+      setDragOver(false);
+    },
+    onDrop: (event: React.DragEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      setDragOver(false);
+      if (disabled || !dataInsertKind) {
+        return;
+      }
+      const payload = parseDataFieldPayload(event.dataTransfer.getData(DATA_FIELD_DRAG_MIME));
+      if (!payload) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      const res = applyDataPayload(payload);
+      if (res.ok) {
+        onDataInsertNotice?.(null);
+        if (dataTargetId) {
+          onFocusDataTarget?.(dataTargetId);
+        }
+      } else {
+        onDataInsertNotice?.(res.reason);
+      }
+    },
     onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      execChangeFiredRef.current = true;
+      const fromDataInsert = pendingDataInsertRef.current;
+      pendingDataInsertRef.current = false;
       const nextValue = event.target.value;
-      const nextCursor = event.target.selectionStart ?? nextValue.length;
-      setCursor(nextCursor);
+      const nextStart = event.target.selectionStart ?? nextValue.length;
+      const nextEnd = event.target.selectionEnd ?? nextStart;
+      selectionRef.current = { start: nextStart, end: nextEnd, hasFocused: true };
+      setCursor(nextStart);
       setActiveIndex(0);
       setDismissedKey(null);
-      onChange(nextValue);
+      if (fromDataInsert) {
+        onChange(nextValue, { fromDataInsert: true });
+      } else {
+        onChange(nextValue);
+      }
     },
   };
 

@@ -71,6 +71,10 @@ Server-driven node descriptors (`NodeDescriptor`, `GET /api/v1/node-types`), `lo
 
 Command palette (`Ctrl/⌘+K`), keyboard shortcuts dialog (`?`), and the single pure-TypeScript command registry are documented in [ADR 0032](docs/adr/0032-command-palette.md).
 
+Node parameter schemas (`ParameterSchema`, `GET /api/v1/node-types`) and schema-driven settings forms are documented in [ADR 0033](docs/adr/0033-parameter-schemas.md).
+
+Step settings Data panel, custom-MIME drag/click field insertion, `"Load last run"`, and hidden-field problem removal are documented in [ADR 0034](docs/adr/0034-data-panel.md).
+
 ## Design choices (one line each)
 
 - Hexagonal modules (`engine-core`, `expression`, `node-sdk` free of Spring, database and HTTP code), enforced by `HexagonalArchitectureTest`, to keep the engine testable and replaceable. ADR 0001.
@@ -91,6 +95,7 @@ Command palette (`Ctrl/⌘+K`), keyboard shortcuts dialog (`?`), and the single 
 - The Add Step panel loads step descriptors from `GET /api/v1/node-types` with no local fallback; favourites and the last 5 recent step type names are stored in `localStorage` via `useSyncExternalStore`. ADR 0031.
 - The command palette (`Ctrl/⌘+K`), shortcuts dialog (`?`), and canvas keyboard handler all read one pure-TypeScript registry (`command-registry.ts`), sharing `search-rank.ts` and `theme-preference.ts`. ADR 0032.
 - Nodes publish declarative `ParameterSchema` metadata in `node-sdk` (all 5 built-in nodes, non-null), serialized as JSON Schema draft 2020-12 (`x-flowloom` UI metadata) on `GET /api/v1/node-types`; `security` reads `CoreNodes.descriptors()` (never `execute()`) to enforce `PARAMETER_INVALID` on save/run, `SchemaForm.tsx` + `schema-fields/` renders every step's settings by widget with no built-in fallback schema, untouched/read-only JSON values are preserved on edit, and `node-types.json` + `*-parameter-cases.json` keep Java and TypeScript aligned. ADR 0033.
+- The step settings panel includes a collapsible Data panel (≤45% height, `localStorage` state, `Fields`/`Table`/`JSON` views, `"Load last run"` into `effectiveSampleRun`) that inserts field expressions via click or custom-MIME (`application/x-flowloom-data-field`, never `text/plain`) drag-and-drop decided strictly by field kind/format, and hidden fields with problems offer an undoable `"Remove <label>"` button. ADR 0034.
 
 ### Decisions that deserve an ADR but have none yet
 

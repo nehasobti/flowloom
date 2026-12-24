@@ -1,5 +1,6 @@
 "use client";
 
+import type { DataTargetProps } from "@/lib/canvas/data-insert";
 import type { SuggestionSources } from "@/lib/canvas/expression-suggest";
 import type { TypedMapSchemaField } from "@/lib/canvas/parameter-schema";
 import type { ValueKind } from "@/lib/canvas/typed-value";
@@ -25,7 +26,7 @@ export interface TypedMapRowError {
   value?: string;
 }
 
-export interface TypedMapFieldWidgetProps {
+export interface TypedMapFieldWidgetProps extends Omit<DataTargetProps, "dataTargetId"> {
   field: TypedMapSchemaField;
   fieldId: string;
   rows: readonly TypedMapRowState[];
@@ -38,7 +39,11 @@ export interface TypedMapFieldWidgetProps {
   onAddRow: () => void;
   onUpdateRowKey: (rowId: number, nextKey: string) => void;
   onUpdateRowKind: (rowId: number, nextKind: ValueKind) => void;
-  onUpdateRowValue: (rowId: number, nextRaw: string) => void;
+  onUpdateRowValue: (
+    rowId: number,
+    nextRaw: string,
+    options?: { fromDataInsert?: boolean },
+  ) => void;
   onRemoveRow: (rowId: number) => void;
 }
 
@@ -61,6 +66,9 @@ export function TypedMapFieldWidget({
   onUpdateRowKind,
   onUpdateRowValue,
   onRemoveRow,
+  onFocusDataTarget,
+  onRegisterDataTarget,
+  onDataInsertNotice,
 }: TypedMapFieldWidgetProps) {
   const rowPrefix = capitalize(field.rowLabel);
 
@@ -152,7 +160,11 @@ export function TypedMapFieldWidget({
                   previewState={previews.get(entryId)}
                   previewFieldPath={row.key.trim() ? `${field.key}.${row.key.trim()}` : undefined}
                   suggestionSources={suggestionSources}
-                  onChange={(nextRaw) => onUpdateRowValue(row.rowId, nextRaw)}
+                  dataTargetId={entryId}
+                  onFocusDataTarget={onFocusDataTarget}
+                  onRegisterDataTarget={onRegisterDataTarget}
+                  onDataInsertNotice={onDataInsertNotice}
+                  onChange={(nextRaw, opts) => onUpdateRowValue(row.rowId, nextRaw, opts)}
                 />
 
                 {err?.key ? (

@@ -1,5 +1,6 @@
 "use client";
 
+import type { DataTargetProps } from "@/lib/canvas/data-insert";
 import type { SuggestionSources } from "@/lib/canvas/expression-suggest";
 import { containsExpression } from "@/lib/canvas/expression-text";
 import type { TypedValueSchemaField } from "@/lib/canvas/parameter-schema";
@@ -19,7 +20,7 @@ export interface TypedValueFieldState {
   valueTouched: boolean;
 }
 
-export interface TypedValueFieldWidgetProps {
+export interface TypedValueFieldWidgetProps extends DataTargetProps {
   field: TypedValueSchemaField;
   fieldId: string;
   state: TypedValueFieldState;
@@ -29,7 +30,7 @@ export interface TypedValueFieldWidgetProps {
   previewState?: FieldPreviewState;
   suggestionSources: SuggestionSources;
   onChangeKind: (nextKind: ValueKind) => void;
-  onChangeValue: (nextRaw: string) => void;
+  onChangeValue: (nextRaw: string, options?: { fromDataInsert?: boolean }) => void;
 }
 
 export function TypedValueFieldWidget({
@@ -43,6 +44,10 @@ export function TypedValueFieldWidget({
   suggestionSources,
   onChangeKind,
   onChangeValue,
+  dataTargetId,
+  onFocusDataTarget,
+  onRegisterDataTarget,
+  onDataInsertNotice,
 }: TypedValueFieldWidgetProps) {
   const typeSelectId = `${fieldId}-type`;
   const exprHintId = `${fieldId}-expr-err`;
@@ -101,6 +106,10 @@ export function TypedValueFieldWidget({
         previewState={previewState}
         previewFieldPath={field.key}
         suggestionSources={suggestionSources}
+        dataTargetId={dataTargetId}
+        onFocusDataTarget={onFocusDataTarget}
+        onRegisterDataTarget={onRegisterDataTarget}
+        onDataInsertNotice={onDataInsertNotice}
         onChange={onChangeValue}
       />
     </div>

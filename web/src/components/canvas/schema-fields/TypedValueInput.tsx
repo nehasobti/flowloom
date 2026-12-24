@@ -1,5 +1,6 @@
 "use client";
 
+import type { DataTargetProps } from "@/lib/canvas/data-insert";
 import type { SuggestionSources } from "@/lib/canvas/expression-suggest";
 import { containsExpression } from "@/lib/canvas/expression-text";
 import { formatReadOnlyJson, type ValueKind } from "@/lib/canvas/typed-value";
@@ -11,7 +12,7 @@ import { ExpressionInput } from "../ExpressionSuggestions";
 import styles from "../WorkflowCanvas.module.css";
 import { ExpressionBadge } from "./ExpressionBadge";
 
-export interface TypedValueInputProps {
+export interface TypedValueInputProps extends DataTargetProps {
   id?: string;
   ariaLabel?: string;
   kind: ValueKind;
@@ -27,7 +28,7 @@ export interface TypedValueInputProps {
   previewState?: FieldPreviewState;
   previewFieldPath?: string;
   suggestionSources: SuggestionSources;
-  onChange: (nextRaw: string) => void;
+  onChange: (nextRaw: string, options?: { fromDataInsert?: boolean }) => void;
 }
 
 /**
@@ -51,6 +52,10 @@ export function TypedValueInput({
   previewFieldPath,
   suggestionSources,
   onChange,
+  dataTargetId,
+  onFocusDataTarget,
+  onRegisterDataTarget,
+  onDataInsertNotice,
 }: TypedValueInputProps) {
   if (readOnlyJson) {
     return (
@@ -97,6 +102,11 @@ export function TypedValueInput({
               value={rawValue}
               disabled={!editable}
               sources={suggestionSources}
+              dataInsertKind={kind === "number" ? "number-expression" : "text-expression"}
+              dataTargetId={dataTargetId}
+              onFocusDataTarget={onFocusDataTarget}
+              onRegisterDataTarget={onRegisterDataTarget}
+              onDataInsertNotice={onDataInsertNotice}
               onChange={onChange}
             />
           ) : (
