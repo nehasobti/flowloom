@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import type { GetRunActionResult } from "@/app/w/run-actions";
 import {
   createWebhookAction,
   listWebhooksAction,
@@ -8,15 +9,17 @@ import {
   type ListWebhooksActionResult,
 } from "@/app/w/workflow-actions";
 import { Button } from "@/components/Button";
+import type { DataFieldPayload } from "@/lib/canvas/data-fields";
 import type { SuggestionSources } from "@/lib/canvas/expression-suggest";
 import { NODE_TYPE_META } from "@/lib/canvas/graph-to-flow";
 import { schemaAllowsExpressions, type ParameterSchema } from "@/lib/canvas/parameter-schema";
 import { validateNodeName } from "@/lib/canvas/step-settings";
 import type { ValidateExpressionsFn } from "@/lib/canvas/use-expression-check";
 import type { PreviewExpressionsFn } from "@/lib/canvas/use-expression-preview";
-import { formatRunRelativeTime } from "@/lib/run-types";
+import { formatRunRelativeTime, type RunDetailResponse } from "@/lib/run-types";
 import { useRelativeTimeTick } from "@/lib/use-relative-time-tick";
 import type { ExpressionFunctionInfo, WorkflowGraph, WorkflowNode } from "@/lib/workflow-types";
+import { DataPanel } from "./DataPanel";
 import { SchemaForm } from "./SchemaForm";
 import styles from "./WorkflowCanvas.module.css";
 
@@ -33,7 +36,11 @@ export interface StepSettingsPanelProps {
   graph?: WorkflowGraph;
   onClose: () => void;
   onRename: (nodeId: string, name: string) => void;
-  onUpdateParameters: (nodeId: string, parameters: Record<string, unknown>) => void;
+  onUpdateParameters: (
+    nodeId: string,
+    parameters: Record<string, unknown>,
+    options?: { merge?: boolean },
+  ) => void;
   onFormErrorChange?: (nodeId: string, firstError: string | null) => void;
   onFlushAutosave?: () => Promise<boolean>;
   onUnauthorized?: () => void;
@@ -50,6 +57,11 @@ export interface StepSettingsPanelProps {
   hasSampleRunForNode?: boolean;
   sampleInput?: Record<string, unknown> | null;
   sampleOutputsByName?: ReadonlyMap<string, Record<string, unknown>> | null;
+  sampleRun?: RunDetailResponse | null;
+  latestFinishedRunId?: string | null;
+  fetchRun?: (runId: string) => Promise<GetRunActionResult>;
+  onSampleRunLoaded?: (run: RunDetailResponse) => void;
+  formResetKey?: number;
   focusRequestSeq?: number;
   onFocusRequestHandled?: (seq: number) => void;
 }
@@ -301,6 +313,11 @@ function WebhookSettingsFields({
   );
 }
 
+interface StepSettingsFormProps extends StepSettingsPanelProps {
+  onRegisterInsertHandler: (handler: ((payload: DataFieldPayload) => string | null) | null) => void;
+  onDataInsertNotice: (message: string | null) => void;
+}
+
 function StepSettingsForm({
   node,
   allNodes,
@@ -329,7 +346,9 @@ function StepSettingsForm({
   sampleOutputsByName = null,
   focusRequestSeq = 0,
   onFocusRequestHandled,
-}: StepSettingsPanelProps) {
+  onRegisterInsertHandler,
+  onDataInsertNotice,
+}: StepSettingsFormProps) {
   const nameId = useId();
   const nameInputRef = useRef<HTMLInputElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -486,6 +505,8 @@ function StepSettingsForm({
           validateExpressions={validateExpressions}
           previewExpressions={previewExpressions}
           suggestionSources={suggestionSources}
+          onRegisterInsertHandler={onRegisterInsertHandler}
+          onDataInsertNotice={onDataInsertNotice}
         />
       ) : (
         <div className={styles.settingsFieldGroup}>
@@ -522,6 +543,27 @@ function StepSettingsForm({
 
 export function StepSettingsPanel(props: StepSettingsPanelProps) {
   const { onClose } = props;
+  const insertHandlerRef = useRef<((payload: DataFieldPayload) => string | null) | null>(null);
+  const [dataInsertNotice, setDataInsertNotice] = useState<string | null>(null);
+
+  const handleRegisterInsertHandler = useCallback(
+    (handler: ((payload: DataFieldPayload) => string | null) | null) => {
+      insertHandlerRef.current = handler;
+    },
+    [],
+  );
+
+  const handleInsertField = useCallback((payload: DataFieldPayload): string | null => {
+    const fn = insertHandlerRef.current;
+    if (!fn) {
+      return "Click a setting first, then choose a field";
+    }
+    return fn(payload);
+  }, []);
+
+  const handleClearExternalNotice = useCallback(() => {
+    setDataInsertNotice(null);
+  }, []);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -547,7 +589,28 @@ export function StepSettingsPanel(props: StepSettingsPanelProps) {
 
   return (
     <aside className={styles.settingsPanel} role="complementary" aria-label="Step settings">
-      <StepSettingsForm key={props.node.id} {...props} />
+      <div className={styles.settingsScrollBody}>
+        <StepSettingsForm
+          key={`${props.node.id}-${props.formResetKey ?? 0}`}
+          {...props}
+          onRegisterInsertHandler={handleRegisterInsertHandler}
+          onDataInsertNotice={setDataInsertNotice}
+        />
+      </div>
+      <DataPanel
+        key={props.node.id}
+        node={props.node}
+        graph={props.graph}
+        editable={props.editable}
+        sampleRun={props.sampleRun ?? null}
+        latestFinishedRunId={props.latestFinishedRunId ?? null}
+        fetchRun={props.fetchRun}
+        onSampleRunLoaded={props.onSampleRunLoaded}
+        onUnauthorized={props.onUnauthorized}
+        onInsertField={handleInsertField}
+        externalNotice={dataInsertNotice}
+        onClearExternalNotice={handleClearExternalNotice}
+      />
     </aside>
   );
 }

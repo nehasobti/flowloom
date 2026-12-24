@@ -65,6 +65,7 @@ import {
   renameStepCommand,
   type EditorCommand,
 } from "@/lib/canvas/history";
+import { getLastAttemptByNodeId } from "@/lib/canvas/data-fields";
 import { graphToFlow, NODE_TYPE_META, type FlowWorkflowNode } from "@/lib/canvas/graph-to-flow";
 import { applyRunToFlow } from "@/lib/canvas/run-to-flow";
 import { recordRecentStep } from "@/lib/canvas/step-preferences";
@@ -79,6 +80,7 @@ import {
   hasManualTrigger as checkHasManualTrigger,
   hasRunnableTrigger as checkHasRunnableTrigger,
   hasWebhookTrigger as checkHasWebhookTrigger,
+  isRunTerminal,
   type RunDetailResponse,
   type RunSummaryResponse,
 } from "@/lib/run-types";
@@ -867,7 +869,7 @@ export function WorkflowCanvasView({
   );
 
   const handleUpdateNodeParameters = useCallback(
-    (nodeId: string, parameters: Record<string, unknown>) => {
+    (nodeId: string, parameters: Record<string, unknown>, options?: { merge?: boolean }) => {
       if (!isEditable) {
         return;
       }
@@ -884,7 +886,7 @@ export function WorkflowCanvasView({
           { name: existing.name, parameters: existing.parameters },
           { name: existing.name, parameters },
           "Change settings",
-          `settings:${nodeId}`,
+          options?.merge === false ? undefined : `settings:${nodeId}`,
         ),
       );
     },
@@ -1431,6 +1433,32 @@ export function WorkflowCanvasView({
   );
 
   const effectiveSampleRun = activeRun ?? sampleRun;
+  const activeRunIdRef = useRef<string | null>(activeRunId);
+  useEffect(() => {
+    activeRunIdRef.current = activeRunId;
+  }, [activeRunId]);
+
+  const latestFinishedRunId = useMemo(
+    () => runs.find((r) => isRunTerminal(r.status))?.id ?? null,
+    [runs],
+  );
+
+  const handleFetchSampleRun = useCallback(
+    (runId: string) => getRunAction(workspaceId, workflow.id, runId),
+    [workflow.id, workspaceId],
+  );
+
+  const handleSampleRunLoaded = useCallback((loaded: RunDetailResponse) => {
+    if (activeRunIdRef.current !== null) {
+      return;
+    }
+    setSampleRun(loaded);
+  }, []);
+
+  const sampleLastAttempts = useMemo(
+    () => (effectiveSampleRun ? getLastAttemptByNodeId(effectiveSampleRun) : null),
+    [effectiveSampleRun],
+  );
 
   const nodeNames = useMemo(
     () => new Map(draftGraph.nodes.map((node) => [node.id, node.name])),
@@ -1438,18 +1466,18 @@ export function WorkflowCanvasView({
   );
 
   const sampleOutputsByName = useMemo(() => {
-    if (!effectiveSampleRun) {
+    if (!sampleLastAttempts) {
       return null;
     }
     const map = new Map<string, Record<string, unknown>>();
-    for (const step of effectiveSampleRun.nodes) {
+    for (const step of sampleLastAttempts.values()) {
       if (step.output && typeof step.output === "object" && !Array.isArray(step.output)) {
         const currentName = nodeNames.get(step.nodeId) ?? step.name;
         map.set(currentName, step.output);
       }
     }
     return map;
-  }, [effectiveSampleRun, nodeNames]);
+  }, [nodeNames, sampleLastAttempts]);
 
   return (
     <div className={styles.canvasShell}>
@@ -1662,7 +1690,8 @@ export function WorkflowCanvasView({
           />
         ) : singleSelectedNode ? (
           <StepSettingsPanel
-            key={`${singleSelectedNode.id}-${historyRevision}`}
+            key={singleSelectedNode.id}
+            formResetKey={historyRevision}
             node={singleSelectedNode}
             allNodes={draftGraph.nodes}
             editable={isEditable}
@@ -1693,14 +1722,13 @@ export function WorkflowCanvasView({
             graph={draftGraph}
             expressionFunctions={expressionFunctions}
             sampleRunId={effectiveSampleRun?.id ?? null}
-            hasSampleRunForNode={Boolean(
-              effectiveSampleRun?.nodes.some((step) => step.nodeId === singleSelectedNode.id),
-            )}
-            sampleInput={
-              effectiveSampleRun?.nodes.find((step) => step.nodeId === singleSelectedNode.id)
-                ?.input ?? null
-            }
+            hasSampleRunForNode={Boolean(sampleLastAttempts?.has(singleSelectedNode.id))}
+            sampleInput={sampleLastAttempts?.get(singleSelectedNode.id)?.input ?? null}
             sampleOutputsByName={sampleOutputsByName}
+            sampleRun={effectiveSampleRun}
+            latestFinishedRunId={latestFinishedRunId}
+            fetchRun={handleFetchSampleRun}
+            onSampleRunLoaded={handleSampleRunLoaded}
             onClose={clearNodeSelection}
             onRename={handleRenameNode}
             onUpdateParameters={handleUpdateNodeParameters}

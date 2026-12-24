@@ -1,5 +1,6 @@
 "use client";
 
+import type { DataTargetProps } from "@/lib/canvas/data-insert";
 import type { SuggestionSources } from "@/lib/canvas/expression-suggest";
 import { containsExpression } from "@/lib/canvas/expression-text";
 import type { KeyValueSchemaField } from "@/lib/canvas/parameter-schema";
@@ -20,7 +21,7 @@ export interface KeyValueRowState {
   valueTouched: boolean;
 }
 
-export interface KeyValueFieldWidgetProps {
+export interface KeyValueFieldWidgetProps extends Omit<DataTargetProps, "dataTargetId"> {
   field: KeyValueSchemaField;
   fieldId: string;
   rows: readonly KeyValueRowState[];
@@ -31,7 +32,11 @@ export interface KeyValueFieldWidgetProps {
   suggestionSources: SuggestionSources;
   onAddRow: () => void;
   onUpdateRowKey: (rowId: number, nextKey: string) => void;
-  onUpdateRowValue: (rowId: number, nextValue: string) => void;
+  onUpdateRowValue: (
+    rowId: number,
+    nextValue: string,
+    options?: { fromDataInsert?: boolean },
+  ) => void;
   onRemoveRow: (rowId: number) => void;
 }
 
@@ -52,6 +57,9 @@ export function KeyValueFieldWidget({
   onUpdateRowKey,
   onUpdateRowValue,
   onRemoveRow,
+  onFocusDataTarget,
+  onRegisterDataTarget,
+  onDataInsertNotice,
 }: KeyValueFieldWidgetProps) {
   const rowPrefix = capitalize(field.rowLabel);
 
@@ -96,7 +104,12 @@ export function KeyValueFieldWidget({
                   value={row.value}
                   disabled={!editable}
                   sources={suggestionSources}
-                  onChange={(nextVal) => onUpdateRowValue(row.rowId, nextVal)}
+                  dataInsertKind="text-expression"
+                  dataTargetId={entryId}
+                  onFocusDataTarget={onFocusDataTarget}
+                  onRegisterDataTarget={onRegisterDataTarget}
+                  onDataInsertNotice={onDataInsertNotice}
+                  onChange={(nextVal, opts) => onUpdateRowValue(row.rowId, nextVal, opts)}
                 />
               ) : (
                 <input

@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { DataInsertTargetHandle } from "@/lib/canvas/data-insert";
 import type { SuggestionSources } from "@/lib/canvas/expression-suggest";
 import { ExpressionInput } from "./ExpressionSuggestions";
 
@@ -82,5 +83,76 @@ describe("ExpressionInput & ExpressionSuggestions", () => {
 
     fireEvent.blur(input);
     expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("falls back when document.execCommand is missing and calls onChange exactly once per insert", () => {
+    const onChangeSpy = vi.fn();
+    let registeredHandle: DataInsertTargetHandle | null = null;
+
+    function SpyHarness() {
+      const [value, setValue] = useState("Hi {{ ");
+      return (
+        <ExpressionInput
+          aria-label="Spy field"
+          value={value}
+          dataInsertKind="text-expression"
+          dataTargetId="field1"
+          onRegisterDataTarget={(_id, handle) => {
+            registeredHandle = handle;
+          }}
+          onChange={(next, opts) => {
+            onChangeSpy(next, opts);
+            setValue(next);
+          }}
+          sources={SOURCES}
+        />
+      );
+    }
+
+    // Confirm jsdom has no execCommand (or temporarily remove it)
+    const originalExecCommand = document.execCommand;
+    Object.defineProperty(document, "execCommand", {
+      value: undefined,
+      configurable: true,
+      writable: true,
+    });
+
+    try {
+      render(<SpyHarness />);
+      const input = screen.getByRole("combobox", { name: "Spy field" }) as HTMLInputElement;
+      fireEvent.focus(input);
+      expect(registeredHandle).not.toBeNull();
+
+      // Data panel insert calls onChange once with fromDataInsert: true and auto-closes }}
+      let res!: ReturnType<DataInsertTargetHandle["insert"]>;
+      act(() => {
+        res = registeredHandle!.insert({
+          expressionPath: "$json.customer.city",
+          source: "input",
+          fieldPath: "customer.city",
+        });
+      });
+      expect(res.ok).toBe(true);
+      expect(onChangeSpy).toHaveBeenCalledTimes(1);
+      expect(onChangeSpy).toHaveBeenLastCalledWith("Hi {{ $json.customer.city }}", {
+        fromDataInsert: true,
+      });
+      expect(input.value).toBe("Hi {{ $json.customer.city }}");
+      expect(input.selectionStart).toBe("Hi {{ $json.customer.city".length);
+
+      // Accepting a suggestion also calls onChange once
+      onChangeSpy.mockClear();
+      fireEvent.change(input, { target: { value: "Hi {{ up", selectionStart: 8 } });
+      onChangeSpy.mockClear();
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(onChangeSpy).toHaveBeenCalledTimes(1);
+      expect(onChangeSpy).toHaveBeenLastCalledWith("Hi {{ upper() }}", undefined);
+    } finally {
+      Object.defineProperty(document, "execCommand", {
+        value: originalExecCommand,
+        configurable: true,
+        writable: true,
+      });
+    }
   });
 });
