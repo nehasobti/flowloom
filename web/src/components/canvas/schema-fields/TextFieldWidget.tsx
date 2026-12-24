@@ -26,6 +26,7 @@ import { ExpressionBadge } from "./ExpressionBadge";
 export interface TextFieldWidgetProps extends DataTargetProps {
   field: TextSchemaField;
   fieldId: string;
+  stepName?: string;
   value: string;
   editable: boolean;
   error: string | null;
@@ -38,6 +39,7 @@ export interface TextFieldWidgetProps extends DataTargetProps {
 export function TextFieldWidget({
   field,
   fieldId,
+  stepName,
   value,
   editable,
   error,
@@ -141,6 +143,13 @@ export function TextFieldWidget({
           sources={suggestionSources}
           dataInsertKind="text-expression"
           dataTargetId={dataTargetId}
+          expandDialog={{
+            title: stepName ? `${field.label} — ${stepName}` : field.label,
+            error,
+            exprError,
+            previewState,
+            previewFieldPath: field.key,
+          }}
           onFocusDataTarget={onFocusDataTarget}
           onRegisterDataTarget={onRegisterDataTarget}
           onDataInsertNotice={onDataInsertNotice}

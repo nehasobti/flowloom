@@ -23,6 +23,7 @@ export interface TypedValueFieldState {
 export interface TypedValueFieldWidgetProps extends DataTargetProps {
   field: TypedValueSchemaField;
   fieldId: string;
+  stepName?: string;
   state: TypedValueFieldState;
   editable: boolean;
   error: string | null;
@@ -36,6 +37,7 @@ export interface TypedValueFieldWidgetProps extends DataTargetProps {
 export function TypedValueFieldWidget({
   field,
   fieldId,
+  stepName,
   state,
   editable,
   error,
@@ -93,6 +95,7 @@ export function TypedValueFieldWidget({
 
       <TypedValueInput
         id={fieldId}
+        dialogTitle={stepName ? `${field.label} — ${stepName}` : field.label}
         kind={state.kind}
         rawValue={state.rawValue}
         readOnlyJson={state.readOnlyJson}

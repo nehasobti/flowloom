@@ -14,6 +14,7 @@ import io.flowloom.expression.ParseResult;
 import io.flowloom.expression.Template;
 import io.flowloom.expression.TemplateParser;
 import io.flowloom.expression.functions.StandardFunctions;
+import io.flowloom.expression.types.Type;
 import io.flowloom.expression.types.TypeChecker;
 import io.flowloom.expression.types.TypeDiagnostic;
 import io.flowloom.expression.types.TypeEnvironment;
@@ -76,6 +77,71 @@ public class WorkflowExpressionController {
       @PathVariable("workflowId") String workflowIdRaw,
       HttpServletRequest request)
       throws IOException {
+    ParsedGraphRequest parsedReq =
+        parseAuthorizedGraphRequest(jwt, workspaceIdRaw, workflowIdRaw, request);
+    List<String> texts = parseTexts(parsedReq.root().get("texts"));
+
+    TypeEnvironment env = environmentFor(parsedReq.graph(), parsedReq.targetNodeId());
+
+    List<ExpressionValidationItemResponse> results = new ArrayList<>(texts.size());
+    for (String text : texts) {
+      if (!text.contains("{{")) {
+        results.add(new ExpressionValidationItemResponse(List.of()));
+        continue;
+      }
+      ParseResult<Template> parsed = TemplateParser.parse(text);
+      if (!parsed.isOk()) {
+        List<ExpressionValidationErrorResponse> syntaxErrors =
+            parsed.errors().stream()
+                .map(err ->
+                    new ExpressionValidationErrorResponse(
+                        err.span().start(), err.span().end(), err.message()))
+                .toList();
+        results.add(new ExpressionValidationItemResponse(syntaxErrors));
+        continue;
+      }
+
+      List<TypeDiagnostic> typeErrors = TypeChecker.check(parsed.value(), env, FUNCTIONS);
+      List<ExpressionValidationErrorResponse> mapped =
+          typeErrors.stream()
+              .map(d -> new ExpressionValidationErrorResponse(d.start(), d.end(), d.message()))
+              .toList();
+      results.add(new ExpressionValidationItemResponse(mapped));
+    }
+
+    return new ValidateExpressionsResponse(results);
+  }
+
+  @PostMapping(
+      value = "/fields",
+      consumes = MediaType.APPLICATION_JSON_VALUE,
+      produces = MediaType.APPLICATION_JSON_VALUE)
+  public ExpressionFieldsResponse fields(
+      @AuthenticationPrincipal Jwt jwt,
+      @PathVariable("workspaceId") String workspaceIdRaw,
+      @PathVariable("workflowId") String workflowIdRaw,
+      HttpServletRequest request)
+      throws IOException {
+    ParsedGraphRequest parsedReq =
+        parseAuthorizedGraphRequest(jwt, workspaceIdRaw, workflowIdRaw, request);
+    TypeEnvironment env = environmentFor(parsedReq.graph(), parsedReq.targetNodeId());
+
+    ExpressionFieldShapeResponse input = toShape(env.json());
+    List<ExpressionStepFieldsResponse> steps =
+        env.nodeOutputsByName().entrySet().stream()
+            .map(entry ->
+                new ExpressionStepFieldsResponse(entry.getKey(), toShape(entry.getValue())))
+            .toList();
+    ExpressionFieldShapeResponse trigger = toShape(env.trigger());
+
+    return new ExpressionFieldsResponse(input, steps, trigger);
+  }
+
+  private record ParsedGraphRequest(JsonNode root, WorkflowGraph graph, NodeId targetNodeId) {}
+
+  private ParsedGraphRequest parseAuthorizedGraphRequest(
+      Jwt jwt, String workspaceIdRaw, String workflowIdRaw, HttpServletRequest request)
+      throws IOException {
     UserId userId = AuthenticatedUser.userIdFrom(jwt);
     WorkspaceId workspaceId = parseWorkspaceId(workspaceIdRaw);
     WorkflowId workflowId = parseWorkflowId(workflowIdRaw);
@@ -106,39 +172,32 @@ public class WorkflowExpressionController {
     }
 
     NodeId targetNodeId = parseTargetNodeId(root.get("nodeId"), graph);
-    List<String> texts = parseTexts(root.get("texts"));
+    return new ParsedGraphRequest(root, graph, targetNodeId);
+  }
 
+  private static TypeEnvironment environmentFor(WorkflowGraph graph, NodeId targetNodeId) {
     Map<NodeId, StepOutputTypes.NodeTypes> typesByNode = StepOutputTypes.forGraph(graph);
     StepOutputTypes.NodeTypes targetTypes = typesByNode.get(targetNodeId);
-    TypeEnvironment env = targetTypes != null ? targetTypes.environment() : TypeEnvironment.empty();
+    return targetTypes != null ? targetTypes.environment() : TypeEnvironment.empty();
+  }
 
-    List<ExpressionValidationItemResponse> results = new ArrayList<>(texts.size());
-    for (String text : texts) {
-      if (!text.contains("{{")) {
-        results.add(new ExpressionValidationItemResponse(List.of()));
-        continue;
-      }
-      ParseResult<Template> parsed = TemplateParser.parse(text);
-      if (!parsed.isOk()) {
-        List<ExpressionValidationErrorResponse> syntaxErrors =
-            parsed.errors().stream()
-                .map(err ->
-                    new ExpressionValidationErrorResponse(
-                        err.span().start(), err.span().end(), err.message()))
+  private static ExpressionFieldShapeResponse toShape(Type type) {
+    return switch (type) {
+      case Type.Any ignored -> new ExpressionFieldShapeResponse("any", null, null);
+      case Type.Null ignored -> new ExpressionFieldShapeResponse("null", null, null);
+      case Type.Bool ignored -> new ExpressionFieldShapeResponse("boolean", null, null);
+      case Type.Num ignored -> new ExpressionFieldShapeResponse("number", null, null);
+      case Type.Str ignored -> new ExpressionFieldShapeResponse("text", null, null);
+      case Type.Arr ignored -> new ExpressionFieldShapeResponse("list", null, null);
+      case Type.Obj(Map<String, Type> fields, boolean open) -> {
+        List<ExpressionFieldEntryResponse> entries =
+            fields.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .map(e -> new ExpressionFieldEntryResponse(e.getKey(), toShape(e.getValue())))
                 .toList();
-        results.add(new ExpressionValidationItemResponse(syntaxErrors));
-        continue;
+        yield new ExpressionFieldShapeResponse("object", open, entries);
       }
-
-      List<TypeDiagnostic> typeErrors = TypeChecker.check(parsed.value(), env, FUNCTIONS);
-      List<ExpressionValidationErrorResponse> mapped =
-          typeErrors.stream()
-              .map(d -> new ExpressionValidationErrorResponse(d.start(), d.end(), d.message()))
-              .toList();
-      results.add(new ExpressionValidationItemResponse(mapped));
-    }
-
-    return new ValidateExpressionsResponse(results);
+    };
   }
 
   private static NodeId parseTargetNodeId(JsonNode nodeIdNode, WorkflowGraph graph) {

@@ -1269,6 +1269,11 @@ export function WorkflowCanvasView({
   // Single registry-driven keyboard handler for all editor shortcuts.
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      // Do not intercept shortcuts while any modal dialog (e.g. ExpressionEditorDialog) is open
+      // other than our own palette/shortcuts dialogs.
+      if (!paletteOpen && !shortcutsOpen && document.querySelector('[aria-modal="true"]')) {
+        return;
+      }
       const matchOptions = {
         isMac,
         inEditable: isEditableFocusTarget(event.target),
@@ -1478,6 +1483,21 @@ export function WorkflowCanvasView({
     }
     return map;
   }, [nodeNames, sampleLastAttempts]);
+
+  const sampleTrigger = useMemo(() => {
+    if (!sampleLastAttempts) {
+      return null;
+    }
+    for (const node of draftGraph.nodes) {
+      if (NODE_TYPE_META[node.type].isTrigger) {
+        const exec = sampleLastAttempts.get(node.id);
+        if (exec?.output && typeof exec.output === "object" && !Array.isArray(exec.output)) {
+          return exec.output;
+        }
+      }
+    }
+    return null;
+  }, [draftGraph.nodes, sampleLastAttempts]);
 
   return (
     <div className={styles.canvasShell}>
@@ -1725,6 +1745,7 @@ export function WorkflowCanvasView({
             hasSampleRunForNode={Boolean(sampleLastAttempts?.has(singleSelectedNode.id))}
             sampleInput={sampleLastAttempts?.get(singleSelectedNode.id)?.input ?? null}
             sampleOutputsByName={sampleOutputsByName}
+            sampleTrigger={sampleTrigger}
             sampleRun={effectiveSampleRun}
             latestFinishedRunId={latestFinishedRunId}
             fetchRun={handleFetchSampleRun}
