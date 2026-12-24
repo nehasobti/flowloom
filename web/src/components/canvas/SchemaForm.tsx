@@ -53,6 +53,7 @@ import styles from "./WorkflowCanvas.module.css";
 export interface SchemaFormProps {
   schema: ParameterSchema;
   nodeId: string;
+  stepName?: string;
   parameters: Record<string, unknown>;
   editable: boolean;
   workspaceSlug?: string;
@@ -320,6 +321,7 @@ function buildInitialState(
 export function SchemaForm({
   schema,
   nodeId,
+  stepName,
   parameters,
   editable,
   workspaceSlug,
@@ -909,6 +911,7 @@ export function SchemaForm({
               key={field.key}
               field={field}
               fieldId={fieldId}
+              stepName={stepName}
               value={formState.textValues[field.key] ?? ""}
               editable={editable}
               error={paramErrors[field.key] ?? null}
@@ -949,6 +952,7 @@ export function SchemaForm({
               key={field.key}
               field={field}
               fieldId={fieldId}
+              stepName={stepName}
               rows={rows}
               editable={editable}
               error={kvRowErrors[field.key] ?? paramErrors[field.key] ?? null}
@@ -996,6 +1000,7 @@ export function SchemaForm({
               key={field.key}
               field={field}
               fieldId={fieldId}
+              stepName={stepName}
               value={formState.jsonTexts[field.key] ?? ""}
               editable={editable}
               error={jsonErrors[field.key] ?? paramErrors[field.key] ?? null}
@@ -1081,6 +1086,7 @@ export function SchemaForm({
               key={field.key}
               field={field}
               fieldId={fieldId}
+              stepName={stepName}
               rows={rows}
               editable={editable}
               emptyError={paramErrors[field.key] ?? field.emptyMapMessage}
@@ -1165,6 +1171,7 @@ export function SchemaForm({
             key={field.key}
             field={field}
             fieldId={fieldId}
+            stepName={stepName}
             state={tvState}
             editable={editable}
             error={typedValueErrors[field.key] ?? paramErrors[field.key] ?? null}

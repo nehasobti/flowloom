@@ -70,12 +70,14 @@ public final class FunctionDocsGenerator {
     return sig.name() + "(" + params + ") -> " + formatTypes(sig.returns());
   }
 
+  public static String formatParamType(ParamSpec p) {
+    return p.lambdaParams() > 0 ? "lambda(" + p.lambdaParams() + ")" : formatTypes(p.types());
+  }
+
   private static String formatParam(ParamSpec p) {
     String prefix = p.variadic() ? "..." : "";
     String suffix = (p.optional() && !p.variadic()) ? "?" : "";
-    String typeText =
-        p.lambdaParams() > 0 ? "lambda(" + p.lambdaParams() + ")" : formatTypes(p.types());
-    return prefix + p.name() + suffix + ": " + typeText;
+    return prefix + p.name() + suffix + ": " + formatParamType(p);
   }
 
   private static String formatTypes(Set<ValueType> types) {

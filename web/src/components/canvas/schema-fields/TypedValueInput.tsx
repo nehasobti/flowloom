@@ -15,6 +15,7 @@ import { ExpressionBadge } from "./ExpressionBadge";
 export interface TypedValueInputProps extends DataTargetProps {
   id?: string;
   ariaLabel?: string;
+  dialogTitle?: string;
   kind: ValueKind;
   rawValue: string;
   readOnlyJson: boolean;
@@ -38,6 +39,7 @@ export interface TypedValueInputProps extends DataTargetProps {
 export function TypedValueInput({
   id,
   ariaLabel,
+  dialogTitle,
   kind,
   rawValue,
   readOnlyJson,
@@ -104,6 +106,17 @@ export function TypedValueInput({
               sources={suggestionSources}
               dataInsertKind={kind === "number" ? "number-expression" : "text-expression"}
               dataTargetId={dataTargetId}
+              expandDialog={
+                dialogTitle
+                  ? {
+                      title: dialogTitle,
+                      error: valueError,
+                      exprError,
+                      previewState,
+                      previewFieldPath,
+                    }
+                  : undefined
+              }
               onFocusDataTarget={onFocusDataTarget}
               onRegisterDataTarget={onRegisterDataTarget}
               onDataInsertNotice={onDataInsertNotice}

@@ -10,8 +10,14 @@ import type {
   StartRunResponse,
 } from "@/lib/run-types";
 import type {
+  ExpressionFieldEntry,
+  ExpressionFieldShape,
+  ExpressionFieldShapeType,
+  ExpressionFieldsResponse,
   ExpressionFunctionInfo,
+  ExpressionFunctionParam,
   ExpressionPreviewItem,
+  ExpressionStepFields,
   ExpressionSyntaxError,
   ExpressionValidationItem,
   GraphErrorResponse,
@@ -1399,6 +1405,31 @@ export async function validateExpressions(
   return { kind: "unavailable" };
 }
 
+function parseExpressionFunctionParams(raw: unknown): ExpressionFunctionParam[] | undefined {
+  if (!Array.isArray(raw)) {
+    return undefined;
+  }
+  const params: ExpressionFunctionParam[] = [];
+  for (const entry of raw) {
+    if (
+      !isRecord(entry) ||
+      typeof entry.name !== "string" ||
+      typeof entry.type !== "string" ||
+      typeof entry.optional !== "boolean" ||
+      typeof entry.variadic !== "boolean"
+    ) {
+      return undefined;
+    }
+    params.push({
+      name: entry.name,
+      type: entry.type,
+      optional: entry.optional,
+      variadic: entry.variadic,
+    });
+  }
+  return params;
+}
+
 function parseExpressionFunctions(body: unknown): ExpressionFunctionInfo[] | null {
   if (!isRecord(body) || !Array.isArray(body.functions)) {
     return null;
@@ -1414,12 +1445,23 @@ function parseExpressionFunctions(body: unknown): ExpressionFunctionInfo[] | nul
     ) {
       return null;
     }
-    functions.push({
-      name: item.name,
-      signature: item.signature,
-      description: item.description,
-      example: item.example,
-    });
+    const params = parseExpressionFunctionParams(item.params);
+    functions.push(
+      params !== undefined
+        ? {
+            name: item.name,
+            signature: item.signature,
+            description: item.description,
+            example: item.example,
+            params,
+          }
+        : {
+            name: item.name,
+            signature: item.signature,
+            description: item.description,
+            example: item.example,
+          },
+    );
   }
   return functions;
 }
@@ -1552,6 +1594,112 @@ export async function checkWorkflowExpressions(
 
   if (response.status === 200) {
     const parsed = parseExpressionValidationResults(await readJsonSafely(response));
+    return parsed ? { kind: "ok", data: parsed } : { kind: "unavailable" };
+  }
+  if (response.status === 400) {
+    return { kind: "invalid" };
+  }
+  if (response.status === 401) {
+    return { kind: "unauthorized" };
+  }
+  if (response.status === 403) {
+    return { kind: "forbidden" };
+  }
+  if (response.status === 404) {
+    return { kind: "notFound" };
+  }
+  return { kind: "unavailable" };
+}
+
+function isFieldShapeType(value: unknown): value is ExpressionFieldShapeType {
+  return (
+    value === "any" ||
+    value === "null" ||
+    value === "boolean" ||
+    value === "number" ||
+    value === "text" ||
+    value === "list" ||
+    value === "object"
+  );
+}
+
+function parseFieldShape(raw: unknown): ExpressionFieldShape | null {
+  if (!isRecord(raw) || !isFieldShapeType(raw.type)) {
+    return null;
+  }
+  if (raw.type !== "object") {
+    return { type: raw.type };
+  }
+  const open = typeof raw.open === "boolean" ? raw.open : true;
+  const fields: ExpressionFieldEntry[] = [];
+  if (Array.isArray(raw.fields)) {
+    for (const entry of raw.fields) {
+      if (!isRecord(entry) || typeof entry.name !== "string") {
+        return null;
+      }
+      const childShape = parseFieldShape(entry.shape);
+      if (!childShape) {
+        return null;
+      }
+      fields.push({ name: entry.name, shape: childShape });
+    }
+  }
+  return { type: "object", open, fields };
+}
+
+function parseExpressionFieldsResponse(body: unknown): ExpressionFieldsResponse | null {
+  if (!isRecord(body) || !Array.isArray(body.steps)) {
+    return null;
+  }
+  const input = parseFieldShape(body.input);
+  const trigger = parseFieldShape(body.trigger);
+  if (!input || !trigger) {
+    return null;
+  }
+  const steps: ExpressionStepFields[] = [];
+  for (const step of body.steps) {
+    if (!isRecord(step) || typeof step.name !== "string") {
+      return null;
+    }
+    const output = parseFieldShape(step.output);
+    if (!output) {
+      return null;
+    }
+    steps.push({ name: step.name, output });
+  }
+  return { input, steps, trigger };
+}
+
+export async function getWorkflowExpressionFields(
+  accessToken: string,
+  workspaceId: string,
+  workflowId: string,
+  graph: WorkflowGraph,
+  nodeId: string,
+  fetchImpl: FetchLike = globalThis.fetch,
+  baseUrl: string = getApiBaseUrl(),
+): Promise<BackendResult<ExpressionFieldsResponse>> {
+  let response: Response;
+  try {
+    response = await fetchImpl(
+      `${baseUrl}/api/v1/workspaces/${encodeURIComponent(workspaceId)}/workflows/${encodeURIComponent(workflowId)}/expressions/fields`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ graph, nodeId }),
+        cache: "no-store",
+      },
+    );
+  } catch {
+    return { kind: "unavailable" };
+  }
+
+  if (response.status === 200) {
+    const parsed = parseExpressionFieldsResponse(await readJsonSafely(response));
     return parsed ? { kind: "ok", data: parsed } : { kind: "unavailable" };
   }
   if (response.status === 400) {

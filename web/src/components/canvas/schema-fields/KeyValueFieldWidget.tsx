@@ -24,6 +24,7 @@ export interface KeyValueRowState {
 export interface KeyValueFieldWidgetProps extends Omit<DataTargetProps, "dataTargetId"> {
   field: KeyValueSchemaField;
   fieldId: string;
+  stepName?: string;
   rows: readonly KeyValueRowState[];
   editable: boolean;
   error: string | null;
@@ -47,6 +48,7 @@ function capitalize(value: string): string {
 export function KeyValueFieldWidget({
   field,
   fieldId,
+  stepName,
   rows,
   editable,
   error,
@@ -106,6 +108,14 @@ export function KeyValueFieldWidget({
                   sources={suggestionSources}
                   dataInsertKind="text-expression"
                   dataTargetId={entryId}
+                  expandDialog={{
+                    title: stepName
+                      ? `${rowPrefix} ${idx + 1} value — ${stepName}`
+                      : `${rowPrefix} ${idx + 1} value`,
+                    exprError: exprErr,
+                    previewState: previews.get(entryId),
+                    previewFieldPath: row.key.trim() ? `${field.key}.${row.key.trim()}` : undefined,
+                  }}
                   onFocusDataTarget={onFocusDataTarget}
                   onRegisterDataTarget={onRegisterDataTarget}
                   onDataInsertNotice={onDataInsertNotice}

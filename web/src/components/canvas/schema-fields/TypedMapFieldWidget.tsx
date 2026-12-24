@@ -29,6 +29,7 @@ export interface TypedMapRowError {
 export interface TypedMapFieldWidgetProps extends Omit<DataTargetProps, "dataTargetId"> {
   field: TypedMapSchemaField;
   fieldId: string;
+  stepName?: string;
   rows: readonly TypedMapRowState[];
   editable: boolean;
   emptyError: string | null;
@@ -54,6 +55,7 @@ function capitalize(value: string): string {
 export function TypedMapFieldWidget({
   field,
   fieldId,
+  stepName,
   rows,
   editable,
   emptyError,
@@ -147,6 +149,11 @@ export function TypedMapFieldWidget({
 
                 <TypedValueInput
                   ariaLabel={`${rowPrefix} ${idx + 1} value`}
+                  dialogTitle={
+                    stepName
+                      ? `${row.key.trim() || `${rowPrefix} ${idx + 1} value`} — ${stepName}`
+                      : row.key.trim() || `${rowPrefix} ${idx + 1} value`
+                  }
                   kind={row.kind}
                   rawValue={row.rawValue}
                   readOnlyJson={row.readOnlyJson}

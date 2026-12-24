@@ -1832,9 +1832,13 @@
   flex-direction: column;
 }
 
+.suggestListWrap {
+  position: relative;
+}
+
 .suggestList {
   position: absolute;
-  top: calc(100% + 2px);
+  top: 2px;
   left: 0;
   right: 0;
   z-index: var(--z-dropdown);
@@ -1850,6 +1854,154 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.fnHelpLine {
+  margin-top: 2px;
+  padding: 4px var(--space-2);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg-subtle);
+  border: 1px solid var(--color-border);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  color: var(--color-text-muted);
+  word-break: break-word;
+}
+
+.fnHelpSignature {
+  font-family: var(--font-mono);
+  color: var(--color-text);
+}
+
+.fnHelpActiveParam {
+  font-weight: var(--weight-bold);
+  color: var(--color-accent);
+}
+
+.fnHelpDescription {
+  color: var(--color-text-muted);
+}
+
+.exprInputWithExpand {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.exprInputWithExpand > input,
+.exprInputWithExpand > textarea {
+  flex: 1;
+  min-width: 0;
+}
+
+.exprExpandButton {
+  appearance: none;
+  flex-shrink: 0;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg);
+  color: var(--color-text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.exprExpandButton:hover {
+  background-color: var(--color-surface-hover);
+  color: var(--color-text);
+}
+
+.exprExpandButton:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+
+.suggestListInline {
+  position: static;
+  margin: 4px 0 0;
+  padding: var(--space-1);
+  list-style: none;
+  max-height: 12rem;
+  overflow-y: auto;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.exprDialog {
+  width: min(44rem, calc(100vw - 2rem));
+  height: min(36rem, calc(100vh - 3rem));
+  overflow: hidden;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  padding: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.exprDialogHeader {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.exprDialogTitle {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text);
+}
+
+.exprDialogBody {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.exprDialogTextarea {
+  width: 100%;
+  min-height: 9rem;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  resize: vertical;
+  flex-shrink: 0;
+}
+
+.exprDialogTextarea:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+
+.exprDialogFooter {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: flex-end;
 }
 
 .suggestOption {

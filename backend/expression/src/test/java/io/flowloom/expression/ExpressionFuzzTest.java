@@ -31,6 +31,10 @@ class ExpressionFuzzTest {
 
   @Test
   void fuzzRandomStringsAndMutationsNeverThrowAndStayFastWithValidSpans() {
+    // Warm up ANTLR ATN/DFA class loading so random#0 does not measure one-time JVM init.
+    ExpressionParser.parse("1 + 1");
+    TemplateParser.parse("{{ 1 + 1 }}");
+
     for (long seed : SEEDS) {
       Random rng = new Random(seed);
 

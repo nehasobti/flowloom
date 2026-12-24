@@ -42,11 +42,44 @@ export interface ExpressionValidationItem {
   errors: ExpressionSyntaxError[];
 }
 
+export interface ExpressionFunctionParam {
+  name: string;
+  type: string;
+  optional: boolean;
+  variadic: boolean;
+}
+
 export interface ExpressionFunctionInfo {
   name: string;
   signature: string;
   description: string;
   example: string;
+  params?: ExpressionFunctionParam[];
+}
+
+export type ExpressionFieldShapeType =
+  "any" | "null" | "boolean" | "number" | "text" | "list" | "object";
+
+export interface ExpressionFieldEntry {
+  name: string;
+  shape: ExpressionFieldShape;
+}
+
+export interface ExpressionFieldShape {
+  type: ExpressionFieldShapeType;
+  open?: boolean;
+  fields?: ExpressionFieldEntry[];
+}
+
+export interface ExpressionStepFields {
+  name: string;
+  output: ExpressionFieldShape;
+}
+
+export interface ExpressionFieldsResponse {
+  input: ExpressionFieldShape;
+  steps: ExpressionStepFields[];
+  trigger: ExpressionFieldShape;
 }
 
 export type ExpressionPreviewItem = { ok: true; value: unknown } | { ok: false; message: string };

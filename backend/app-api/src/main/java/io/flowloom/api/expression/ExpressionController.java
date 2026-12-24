@@ -38,7 +38,15 @@ public class ExpressionController {
                       sig.name(),
                       FunctionDocsGenerator.formatSignatureLine(sig),
                       sig.description(),
-                      sig.example()))
+                      sig.example(),
+                      sig.params().stream()
+                          .map(p ->
+                              new ExpressionFunctionParamResponse(
+                                  p.name(),
+                                  FunctionDocsGenerator.formatParamType(p),
+                                  p.optional(),
+                                  p.variadic()))
+                          .toList()))
               .toList());
 
   private static final CacheControl FUNCTIONS_CACHE_CONTROL =

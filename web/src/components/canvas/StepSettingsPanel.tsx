@@ -15,6 +15,10 @@ import { NODE_TYPE_META } from "@/lib/canvas/graph-to-flow";
 import { schemaAllowsExpressions, type ParameterSchema } from "@/lib/canvas/parameter-schema";
 import { validateNodeName } from "@/lib/canvas/step-settings";
 import type { ValidateExpressionsFn } from "@/lib/canvas/use-expression-check";
+import {
+  useExpressionFields,
+  type LoadExpressionFieldsFn,
+} from "@/lib/canvas/use-expression-fields";
 import type { PreviewExpressionsFn } from "@/lib/canvas/use-expression-preview";
 import { formatRunRelativeTime, type RunDetailResponse } from "@/lib/run-types";
 import { useRelativeTimeTick } from "@/lib/use-relative-time-tick";
@@ -52,11 +56,13 @@ export interface StepSettingsPanelProps {
   ) => Promise<CreateWebhookActionResult>;
   validateExpressions?: ValidateExpressionsFn;
   previewExpressions?: PreviewExpressionsFn;
+  loadExpressionFields?: LoadExpressionFieldsFn;
   expressionFunctions?: readonly ExpressionFunctionInfo[];
   sampleRunId?: string | null;
   hasSampleRunForNode?: boolean;
   sampleInput?: Record<string, unknown> | null;
   sampleOutputsByName?: ReadonlyMap<string, Record<string, unknown>> | null;
+  sampleTrigger?: Record<string, unknown> | null;
   sampleRun?: RunDetailResponse | null;
   latestFinishedRunId?: string | null;
   fetchRun?: (runId: string) => Promise<GetRunActionResult>;
@@ -339,11 +345,13 @@ function StepSettingsForm({
   createWebhook,
   validateExpressions,
   previewExpressions,
+  loadExpressionFields,
   expressionFunctions = [],
   sampleRunId = null,
   hasSampleRunForNode,
   sampleInput = null,
   sampleOutputsByName = null,
+  sampleTrigger = null,
   focusRequestSeq = 0,
   onFocusRequestHandled,
   onRegisterInsertHandler,
@@ -370,6 +378,14 @@ function StepSettingsForm({
     onFocusRequestHandled?.(focusRequestSeq);
   }, [editable, focusRequestSeq, onFocusRequestHandled]);
 
+  const staticFields = useExpressionFields({
+    workspaceSlug,
+    workflowId,
+    graph,
+    nodeId: node.id,
+    loadFields: loadExpressionFields,
+  });
+
   const otherStepNames = useMemo(
     () => allNodes.filter((n) => n.id !== node.id).map((n) => n.name),
     [allNodes, node.id],
@@ -380,8 +396,17 @@ function StepSettingsForm({
       stepNames: otherStepNames,
       sampleInput,
       sampleOutputsByName,
+      sampleTrigger,
+      staticFields,
     }),
-    [expressionFunctions, otherStepNames, sampleInput, sampleOutputsByName],
+    [
+      expressionFunctions,
+      otherStepNames,
+      sampleInput,
+      sampleOutputsByName,
+      sampleTrigger,
+      staticFields,
+    ],
   );
 
   const combinedFormError = nameError ?? childError;
@@ -493,6 +518,7 @@ function StepSettingsForm({
         <SchemaForm
           schema={parameterSchema}
           nodeId={node.id}
+          stepName={node.name}
           parameters={node.parameters}
           editable={editable}
           workspaceSlug={workspaceSlug}
@@ -568,6 +594,9 @@ export function StepSettingsPanel(props: StepSettingsPanelProps) {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") {
+        return;
+      }
+      if (document.querySelector('[aria-modal="true"]')) {
         return;
       }
       const target = event.target;

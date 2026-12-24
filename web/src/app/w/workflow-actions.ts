@@ -6,6 +6,7 @@ import {
   checkWorkflowExpressions,
   createWebhook,
   createWorkflow,
+  getWorkflowExpressionFields,
   listExpressionFunctions,
   listWebhooks,
   listWorkspaces,
@@ -20,6 +21,7 @@ import {
   EXAMPLE_LEAD_ROUTING_GRAPH,
   isUuid,
   type CreateWorkflowActionState,
+  type ExpressionFieldsResponse,
   type ExpressionFunctionInfo,
   type ExpressionPreviewItem,
   type ExpressionValidationItem,
@@ -418,6 +420,57 @@ export async function checkExpressionsAction(
   );
   if (result.kind === "ok") {
     return { ok: true, results: result.data };
+  }
+  if (result.kind === "unauthorized") {
+    return { ok: false, kind: "unauthorized" };
+  }
+  if (result.kind === "invalid") {
+    return { ok: false, kind: "invalid" };
+  }
+  return { ok: false, kind: "unavailable" };
+}
+
+export type ExpressionFieldsActionResult =
+  | { ok: true; fields: ExpressionFieldsResponse }
+  | { ok: false; kind: "invalid" | "unauthorized" | "unavailable" };
+
+export async function getWorkflowExpressionFieldsAction(
+  workspaceSlug: string,
+  workflowId: string,
+  graph: WorkflowGraph,
+  nodeId: string,
+): Promise<ExpressionFieldsActionResult> {
+  if (!isUuid(workflowId) || nodeId.trim().length === 0) {
+    return { ok: false, kind: "invalid" };
+  }
+
+  const accessToken = (await cookies()).get(ACCESS_TOKEN_COOKIE)?.value;
+  if (!accessToken) {
+    return { ok: false, kind: "unauthorized" };
+  }
+
+  const workspacesResult = await listWorkspaces(accessToken);
+  if (workspacesResult.kind === "unauthorized") {
+    return { ok: false, kind: "unauthorized" };
+  }
+  if (workspacesResult.kind !== "ok") {
+    return { ok: false, kind: "unavailable" };
+  }
+
+  const workspace = workspacesResult.data.find((w) => w.slug === workspaceSlug);
+  if (!workspace) {
+    return { ok: false, kind: "unavailable" };
+  }
+
+  const result = await getWorkflowExpressionFields(
+    accessToken,
+    workspace.id,
+    workflowId,
+    graph,
+    nodeId,
+  );
+  if (result.kind === "ok") {
+    return { ok: true, fields: result.data };
   }
   if (result.kind === "unauthorized") {
     return { ok: false, kind: "unauthorized" };

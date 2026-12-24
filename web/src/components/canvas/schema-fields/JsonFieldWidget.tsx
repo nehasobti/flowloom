@@ -15,6 +15,7 @@ import { ExpressionBadge } from "./ExpressionBadge";
 export interface JsonFieldWidgetProps extends DataTargetProps {
   field: JsonSchemaField;
   fieldId: string;
+  stepName?: string;
   value: string;
   editable: boolean;
   error: string | null;
@@ -27,6 +28,7 @@ export interface JsonFieldWidgetProps extends DataTargetProps {
 export function JsonFieldWidget({
   field,
   fieldId,
+  stepName,
   value,
   editable,
   error,
@@ -63,8 +65,16 @@ export function JsonFieldWidget({
           value={value}
           disabled={!editable}
           sources={suggestionSources}
+          jsonStringMode={true}
           dataInsertKind="json-expression"
           dataTargetId={dataTargetId}
+          expandDialog={{
+            title: stepName ? `${field.label} — ${stepName}` : field.label,
+            error,
+            exprError,
+            previewState,
+            previewFieldPath: field.key,
+          }}
           onFocusDataTarget={onFocusDataTarget}
           onRegisterDataTarget={onRegisterDataTarget}
           onDataInsertNotice={onDataInsertNotice}

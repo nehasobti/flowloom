@@ -161,21 +161,23 @@ export function isCursorInsideExpression(text: string, cursor: number): boolean 
   return getExpressionContextAtCursor(text, cursor, cursor).inExpression;
 }
 
-interface EnclosingJsonString {
+export interface EnclosingJsonString {
   decodedText: string;
   decodedStart: number;
   decodedEnd: number;
+  /** Maps each decoded character index `0..decodedText.length` to its raw index in `text`. */
+  decodedToRaw: number[];
 }
 
 /**
  * If `selectionStart` lies inside a JSON double-quoted string literal in `text`, returns that
  * single string's decoded contents along with the decoded offsets for `selectionStart` and
- * `selectionEnd`. Returns null when outside any JSON string.
+ * `selectionEnd` and a decoded-to-raw offset table. Returns null when outside any JSON string.
  */
-function findEnclosingJsonString(
+export function findEnclosingJsonString(
   text: string,
   selectionStart: number,
-  selectionEnd: number,
+  selectionEnd: number = selectionStart,
 ): EnclosingJsonString | null {
   const start = Math.max(0, Math.min(selectionStart, text.length));
   const end = Math.max(start, Math.min(selectionEnd, text.length));
@@ -196,6 +198,7 @@ function findEnclosingJsonString(
         if (start > openQuoteIdx && start <= closeQuoteIdx) {
           return decodeJsonStringSpan(
             text.slice(openQuoteIdx + 1, closeQuoteIdx),
+            openQuoteIdx + 1,
             start - (openQuoteIdx + 1),
             Math.min(end, closeQuoteIdx) - (openQuoteIdx + 1),
           );
@@ -213,6 +216,7 @@ function findEnclosingJsonString(
   if (inString && start > openQuoteIdx) {
     return decodeJsonStringSpan(
       text.slice(openQuoteIdx + 1),
+      openQuoteIdx + 1,
       start - (openQuoteIdx + 1),
       end - (openQuoteIdx + 1),
     );
@@ -223,10 +227,12 @@ function findEnclosingJsonString(
 
 function decodeJsonStringSpan(
   rawInner: string,
+  rawBaseOffset: number,
   rawStart: number,
   rawEnd: number,
 ): EnclosingJsonString {
   let decoded = "";
+  const decodedToRaw: number[] = [];
   let decodedStart = -1;
   let decodedEnd = -1;
   let i = 0;
@@ -240,6 +246,7 @@ function decodeJsonStringSpan(
     }
 
     const ch = rawInner[i]!;
+    decodedToRaw.push(rawBaseOffset + i);
     if (ch === "\\" && i + 1 < rawInner.length) {
       const next = rawInner[i + 1]!;
       switch (next) {
@@ -298,6 +305,8 @@ function decodeJsonStringSpan(
     i += 1;
   }
 
+  decodedToRaw.push(rawBaseOffset + rawInner.length);
+
   if (decodedStart === -1) {
     decodedStart = decoded.length;
   }
@@ -305,7 +314,7 @@ function decodeJsonStringSpan(
     decodedEnd = decoded.length;
   }
 
-  return { decodedText: decoded, decodedStart, decodedEnd };
+  return { decodedText: decoded, decodedStart, decodedEnd, decodedToRaw };
 }
 
 /**
@@ -315,7 +324,7 @@ export function isCursorInsideJsonString(text: string, cursor: number): boolean 
   return findEnclosingJsonString(text, cursor, cursor) !== null;
 }
 
-function escapeForJsonString(value: string): string {
+export function escapeForJsonString(value: string): string {
   return JSON.stringify(value).slice(1, -1);
 }
 
@@ -426,6 +435,42 @@ export function insertDataField(
     replaceStart: start,
     replaceEnd: end,
     insertedText: jsonStringSnippet,
+  };
+}
+
+export interface MinimalTextReplacement {
+  replaceStart: number;
+  replaceEnd: number;
+  insertedText: string;
+}
+
+/**
+ * Computes the single smallest contiguous span `[replaceStart, replaceEnd]` in `before` whose
+ * replacement with `insertedText` produces `after`.
+ */
+export function computeMinimalTextReplacement(
+  before: string,
+  after: string,
+): MinimalTextReplacement {
+  let prefix = 0;
+  const minLen = Math.min(before.length, after.length);
+  while (prefix < minLen && before[prefix] === after[prefix]) {
+    prefix += 1;
+  }
+
+  let suffix = 0;
+  while (
+    suffix < before.length - prefix &&
+    suffix < after.length - prefix &&
+    before[before.length - 1 - suffix] === after[after.length - 1 - suffix]
+  ) {
+    suffix += 1;
+  }
+
+  return {
+    replaceStart: prefix,
+    replaceEnd: before.length - suffix,
+    insertedText: after.slice(prefix, after.length - suffix),
   };
 }
 
