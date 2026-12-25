@@ -5,6 +5,7 @@ export interface NodeTypeMeta {
   typeLabel: string;
   shortIcon: string;
   isTrigger: boolean;
+  isWebhook?: boolean;
   outputs: readonly string[];
 }
 
@@ -19,6 +20,7 @@ export const NODE_TYPE_META: Record<WorkflowNodeType, NodeTypeMeta> = {
     typeLabel: "Webhook",
     shortIcon: "⚡",
     isTrigger: true,
+    isWebhook: true,
     outputs: ["main"],
   },
   set: {

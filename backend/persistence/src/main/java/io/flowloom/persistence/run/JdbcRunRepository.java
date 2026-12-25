@@ -41,11 +41,12 @@ public final class JdbcRunRepository implements RunRepository {
   private static final String INSERT_RUN_SQL =
       """
       INSERT INTO workflow_runs (
-        workspace_id, workflow_id, status, graph, trigger_type, trigger_payload, source_run_id, created_by
+        workspace_id, workflow_id, status, graph, trigger_type, trigger_payload,
+        source_run_id, workflow_version_id, created_by
       )
       VALUES (
         :workspaceId, :workflowId, 'queued', CAST(:graph AS jsonb), :triggerType,
-        CAST(:payload AS jsonb), :sourceRunId, :createdBy
+        CAST(:payload AS jsonb), :sourceRunId, :workflowVersionId, :createdBy
       )
       RETURNING id
       """;
@@ -65,12 +66,13 @@ public final class JdbcRunRepository implements RunRepository {
 
   private static final String LIST_BY_WORKFLOW_SQL =
       """
-      SELECT id, status, created_at, started_at, finished_at
-      FROM workflow_runs
-      WHERE workspace_id = :workspaceId
-        AND workflow_id = :workflowId
-        AND trigger_type <> 'step_test'
-      ORDER BY created_at DESC, id DESC
+      SELECT r.id, r.status, r.created_at, r.started_at, r.finished_at, v.version_number
+      FROM workflow_runs r
+      LEFT JOIN workflow_versions v ON v.id = r.workflow_version_id
+      WHERE r.workspace_id = :workspaceId
+        AND r.workflow_id = :workflowId
+        AND r.trigger_type <> 'step_test'
+      ORDER BY r.created_at DESC, r.id DESC
       LIMIT :limit
       """;
 
@@ -88,10 +90,12 @@ public final class JdbcRunRepository implements RunRepository {
 
   private static final String FIND_RUN_SQL =
       """
-      SELECT id, workflow_id, status, graph, trigger_type, trigger_payload,
-             created_at, started_at, finished_at, error_code, error_message
-      FROM workflow_runs
-      WHERE workspace_id = :workspaceId AND workflow_id = :workflowId AND id = :runId
+      SELECT r.id, r.workflow_id, r.status, r.graph, r.trigger_type, r.trigger_payload,
+             r.created_at, r.started_at, r.finished_at, r.error_code, r.error_message,
+             v.version_number
+      FROM workflow_runs r
+      LEFT JOIN workflow_versions v ON v.id = r.workflow_version_id
+      WHERE r.workspace_id = :workspaceId AND r.workflow_id = :workflowId AND r.id = :runId
       """;
 
   private static final String FIND_NODE_EXECUTIONS_SQL =
@@ -137,6 +141,7 @@ public final class JdbcRunRepository implements RunRepository {
         RunPlanner.startNodes(graph),
         triggerPayload,
         null,
+        null,
         DEFAULT_MAX_ATTEMPTS,
         createdBy);
   }
@@ -158,6 +163,31 @@ public final class JdbcRunRepository implements RunRepository {
         List.of(triggerNodeId),
         triggerPayload,
         null,
+        null,
+        DEFAULT_MAX_ATTEMPTS,
+        createdBy);
+  }
+
+  @Override
+  public StartedRun startLiveWebhookRun(
+      WorkspaceId workspaceId,
+      WorkflowId workflowId,
+      UUID workflowVersionId,
+      WorkflowGraph graph,
+      NodeId triggerNodeId,
+      Map<String, Object> triggerPayload,
+      UserId createdBy) {
+    Objects.requireNonNull(workflowVersionId, "workflowVersionId must not be null");
+    Objects.requireNonNull(triggerNodeId, "triggerNodeId must not be null");
+    return startRun(
+        workspaceId,
+        workflowId,
+        graph,
+        RunTriggerType.WEBHOOK,
+        List.of(triggerNodeId),
+        triggerPayload,
+        null,
+        workflowVersionId,
         DEFAULT_MAX_ATTEMPTS,
         createdBy);
   }
@@ -180,6 +210,7 @@ public final class JdbcRunRepository implements RunRepository {
         List.of(targetNodeId),
         input,
         sourceRunId,
+        null,
         STEP_TEST_MAX_ATTEMPTS,
         createdBy);
   }
@@ -208,6 +239,7 @@ public final class JdbcRunRepository implements RunRepository {
       List<NodeId> startNodes,
       Map<String, Object> triggerPayload,
       RunId sourceRunId,
+      UUID workflowVersionId,
       int maxAttempts,
       UserId createdBy) {
     Objects.requireNonNull(workspaceId, "workspaceId must not be null");
@@ -232,6 +264,7 @@ public final class JdbcRunRepository implements RunRepository {
                   .param("payload", payloadString)
                   .param(
                       "sourceRunId", sourceRunId == null ? null : sourceRunId.value(), Types.OTHER)
+                  .param("workflowVersionId", workflowVersionId, Types.OTHER)
                   .param("createdBy", createdBy.value())
                   .query(UUID.class)
                   .single();
@@ -337,6 +370,7 @@ public final class JdbcRunRepository implements RunRepository {
             run.workflowId(),
             run.status(),
             run.triggerType(),
+            run.versionNumber(),
             run.payload(),
             run.createdAt(),
             run.startedAt(),
@@ -352,7 +386,8 @@ public final class JdbcRunRepository implements RunRepository {
         RunStatus.fromDatabase(rs.getString("status")),
         toInstant(rs.getObject("created_at", OffsetDateTime.class)),
         toInstant(rs.getObject("started_at", OffsetDateTime.class)),
-        toInstant(rs.getObject("finished_at", OffsetDateTime.class)));
+        toInstant(rs.getObject("finished_at", OffsetDateTime.class)),
+        rs.getObject("version_number", Integer.class));
   }
 
   private RunRow mapRunRow(ResultSet rs, int rowNum) throws SQLException {
@@ -362,6 +397,7 @@ public final class JdbcRunRepository implements RunRepository {
         RunStatus.fromDatabase(rs.getString("status")),
         graphJson.fromJson(rs.getString("graph")),
         rs.getString("trigger_type"),
+        rs.getObject("version_number", Integer.class),
         mapCodec.fromJson(rs.getString("trigger_payload")),
         toInstant(rs.getObject("created_at", OffsetDateTime.class)),
         toInstant(rs.getObject("started_at", OffsetDateTime.class)),
@@ -394,6 +430,7 @@ public final class JdbcRunRepository implements RunRepository {
       RunStatus status,
       WorkflowGraph graph,
       String triggerType,
+      Integer versionNumber,
       Map<String, Object> payload,
       Instant createdAt,
       Instant startedAt,

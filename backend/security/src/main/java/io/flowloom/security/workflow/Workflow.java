@@ -14,7 +14,20 @@ public record Workflow(
     long revision,
     UserId createdBy,
     Instant createdAt,
-    Instant updatedAt) {
+    Instant updatedAt,
+    PublishedInfo published) {
+
+  public Workflow(
+      WorkflowId id,
+      WorkspaceId workspaceId,
+      String name,
+      WorkflowGraph graph,
+      long revision,
+      UserId createdBy,
+      Instant createdAt,
+      Instant updatedAt) {
+    this(id, workspaceId, name, graph, revision, createdBy, createdAt, updatedAt, null);
+  }
 
   public Workflow {
     Objects.requireNonNull(id, "id must not be null");

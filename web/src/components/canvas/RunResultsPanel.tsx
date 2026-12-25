@@ -143,6 +143,9 @@ export function RunResultsPanel({
         <>
           <div className={styles.resultsMetaHeader}>
             <span className={styles.resultsMetaStatus}>{formatRunStatus(run.status)}</span>
+            <span className={styles.resultsMetaSource}>
+              {run.versionNumber != null ? `Version ${run.versionNumber}` : "Draft"}
+            </span>
             {runDurationMs !== null ? (
               <span className={styles.resultsMetaItem}>{formatDurationMs(runDurationMs)}</span>
             ) : null}

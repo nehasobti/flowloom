@@ -45,7 +45,7 @@ class ExpressionEndpointTest {
   @BeforeEach
   void setUp() {
     jdbcTemplate.execute(
-        "TRUNCATE TABLE outbox_events, webhook_endpoints, jobs, node_executions, workflow_runs, workflows, invitations, refresh_tokens, members, workspaces, users");
+        "TRUNCATE TABLE outbox_events, webhook_endpoints, jobs, node_executions, workflow_runs, workflow_versions, workflows, invitations, refresh_tokens, members, workspaces, users");
     client = RestTestClient.bindToServer().baseUrl("http://localhost:" + port).build();
   }
 

@@ -94,7 +94,7 @@ class WorkerIntegrationTest {
     JdbcClient jdbcClient = JdbcClient.create(ds);
     jdbcClient
         .sql(
-            "TRUNCATE TABLE outbox_events, webhook_endpoints, jobs, node_executions, workflow_runs, workflows, invitations, refresh_tokens, members, workspaces, users")
+            "TRUNCATE TABLE outbox_events, webhook_endpoints, jobs, node_executions, workflow_runs, workflow_versions, workflows, invitations, refresh_tokens, members, workspaces, users")
         .update();
     DataSourceTransactionManager txManager = new DataSourceTransactionManager(ds);
     WorkflowGraphJson graphJson = new WorkflowGraphJson();
@@ -102,7 +102,7 @@ class WorkerIntegrationTest {
 
     JdbcUserRepository userRepo = new JdbcUserRepository(jdbcClient);
     JdbcWorkspaceRepository wsRepo = new JdbcWorkspaceRepository(jdbcClient);
-    JdbcWorkflowRepository wfRepo = new JdbcWorkflowRepository(jdbcClient, graphJson);
+    JdbcWorkflowRepository wfRepo = new JdbcWorkflowRepository(jdbcClient, txManager, graphJson);
     JdbcRunRepository runRepo = new JdbcRunRepository(jdbcClient, txManager, graphJson, mapCodec);
 
     User alice =
@@ -218,7 +218,7 @@ class WorkerIntegrationTest {
     JdbcClient jdbcClient = JdbcClient.create(ds);
     jdbcClient
         .sql(
-            "TRUNCATE TABLE outbox_events, webhook_endpoints, jobs, node_executions, workflow_runs, workflows, invitations, refresh_tokens, members, workspaces, users")
+            "TRUNCATE TABLE outbox_events, webhook_endpoints, jobs, node_executions, workflow_runs, workflow_versions, workflows, invitations, refresh_tokens, members, workspaces, users")
         .update();
     DataSourceTransactionManager txManager = new DataSourceTransactionManager(ds);
     WorkflowGraphJson graphJson = new WorkflowGraphJson();
@@ -226,7 +226,7 @@ class WorkerIntegrationTest {
 
     JdbcUserRepository userRepo = new JdbcUserRepository(jdbcClient);
     JdbcWorkspaceRepository wsRepo = new JdbcWorkspaceRepository(jdbcClient);
-    JdbcWorkflowRepository wfRepo = new JdbcWorkflowRepository(jdbcClient, graphJson);
+    JdbcWorkflowRepository wfRepo = new JdbcWorkflowRepository(jdbcClient, txManager, graphJson);
     JdbcRunRepository runRepo = new JdbcRunRepository(jdbcClient, txManager, graphJson, mapCodec);
 
     User alice =
@@ -323,7 +323,7 @@ class WorkerIntegrationTest {
     JdbcClient jdbcClient = JdbcClient.create(ds);
     jdbcClient
         .sql(
-            "TRUNCATE TABLE outbox_events, webhook_endpoints, jobs, node_executions, workflow_runs, workflows, invitations, refresh_tokens, members, workspaces, users")
+            "TRUNCATE TABLE outbox_events, webhook_endpoints, jobs, node_executions, workflow_runs, workflow_versions, workflows, invitations, refresh_tokens, members, workspaces, users")
         .update();
     DataSourceTransactionManager txManager = new DataSourceTransactionManager(ds);
     WorkflowGraphJson graphJson = new WorkflowGraphJson();
@@ -331,7 +331,7 @@ class WorkerIntegrationTest {
 
     JdbcUserRepository userRepo = new JdbcUserRepository(jdbcClient);
     JdbcWorkspaceRepository wsRepo = new JdbcWorkspaceRepository(jdbcClient);
-    JdbcWorkflowRepository wfRepo = new JdbcWorkflowRepository(jdbcClient, graphJson);
+    JdbcWorkflowRepository wfRepo = new JdbcWorkflowRepository(jdbcClient, txManager, graphJson);
     JdbcRunRepository runRepo = new JdbcRunRepository(jdbcClient, txManager, graphJson, mapCodec);
 
     User alice =

@@ -12,7 +12,7 @@ import {
   type RunStatus,
   type RunSummaryResponse,
 } from "@/lib/run-types";
-import type { GraphErrorResponse } from "@/lib/workflow-types";
+import type { GraphErrorResponse, PublishedWorkflowInfo } from "@/lib/workflow-types";
 import { RunsDropdown } from "./RunsDropdown";
 import { TestDataPopover } from "./TestDataPopover";
 import styles from "./WorkflowCanvas.module.css";
@@ -28,7 +28,8 @@ export interface CanvasTopBarProps {
   workspaceSlug: string;
   workflowId?: string;
   workflowName: string;
-  revision: number;
+  revision?: number;
+  publishedInfo?: PublishedWorkflowInfo | null;
   errors: GraphErrorResponse[];
   nodeNames?: ReadonlyMap<string, string>;
   settingsProblems?: NodeSettingsProblem[];
@@ -38,6 +39,7 @@ export interface CanvasTopBarProps {
   canRun?: boolean;
   hasTrigger?: boolean;
   isWebhookTrigger?: boolean;
+  onOpenPublishDialog?: () => void;
   runs?: RunSummaryResponse[];
   activeRunId?: string | null;
   activeRun?: RunDetailResponse | null;
@@ -62,7 +64,7 @@ export function CanvasTopBar({
   workspaceSlug,
   workflowId = "",
   workflowName,
-  revision,
+  publishedInfo = null,
   errors,
   nodeNames,
   settingsProblems = [],
@@ -72,6 +74,7 @@ export function CanvasTopBar({
   canRun = false,
   hasTrigger = true,
   isWebhookTrigger = false,
+  onOpenPublishDialog,
   runs = [],
   activeRunId = null,
   activeRun = null,
@@ -131,6 +134,31 @@ export function CanvasTopBar({
         ? "Add a trigger to run from here"
         : null;
 
+  const publishDisabledReason =
+    autosaveStatus === "conflict"
+      ? "Edited elsewhere – Reload"
+      : errorCount > 0
+        ? `Fix ${errorCount} ${errorCount === 1 ? "problem" : "problems"} first`
+        : !hasTrigger
+          ? "Add a trigger first"
+          : publishedInfo !== null && !publishedInfo.hasUnpublishedChanges
+            ? "No changes to publish"
+            : null;
+
+  const publishStatusText =
+    publishedInfo === null
+      ? "Not published"
+      : publishedInfo.hasUnpublishedChanges
+        ? `Version ${publishedInfo.versionNumber} live · Unpublished changes`
+        : `Version ${publishedInfo.versionNumber} live`;
+
+  const publishBadgeClass =
+    publishedInfo === null
+      ? styles.publishBadgeDraft
+      : publishedInfo.hasUnpublishedChanges
+        ? styles.publishBadgeChanged
+        : styles.publishBadgeLive;
+
   const runStatus: RunStatus = activeRun?.status ?? "queued";
 
   return (
@@ -142,9 +170,21 @@ export function CanvasTopBar({
         <span className={styles.divider} aria-hidden="true">
           /
         </span>
-        <h1 className={styles.workflowName}>{workflowName}</h1>
-        <span className={styles.revisionBadge} title={`Draft revision ${revision}`}>
-          v{revision}
+        <h1 className={styles.workflowName} title={workflowName}>
+          {workflowName}
+        </h1>
+        <span className={publishBadgeClass} title={publishStatusText}>
+          {publishedInfo === null ? (
+            "Not published"
+          ) : publishedInfo.hasUnpublishedChanges ? (
+            <>
+              <span className={styles.publishBadgeDot} aria-hidden="true" />
+              <span>Version {publishedInfo.versionNumber} live</span>
+              <span className={styles.publishBadgeChangesSuffix}> · Unpublished changes</span>
+            </>
+          ) : (
+            `Version ${publishedInfo.versionNumber} live`
+          )}
         </span>
 
         {!inRunView && autosaveStatus === "saving" ? (
@@ -325,6 +365,20 @@ export function CanvasTopBar({
             ) : null}
           </div>
         )}
+
+        {canRun && !inRunView ? (
+          <span title={publishDisabledReason ?? undefined}>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={publishDisabledReason !== null}
+              aria-description={publishDisabledReason ?? undefined}
+              onClick={onOpenPublishDialog}
+            >
+              Publish
+            </Button>
+          </span>
+        ) : null}
 
         {canRun ? (
           <div className={styles.runActionAnchor}>

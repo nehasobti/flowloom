@@ -10,6 +10,7 @@ public record RunDetailResponse(
     UUID workflowId,
     String status,
     String triggerType,
+    Integer versionNumber,
     Map<String, Object> payload,
     Instant createdAt,
     Instant startedAt,

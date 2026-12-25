@@ -240,6 +240,8 @@ function CommandPaletteBody({
                   </div>
                   {section.items.map(({ action, enabled }) => {
                     const isHighlighted = enabled && action.id === resolvedActiveId;
+                    const reason = !enabled ? (action.disabledReason?.(context) ?? null) : null;
+                    const reasonId = reason ? `${optionDomId(action.id)}-reason` : undefined;
                     const combos = action.shortcut
                       ? formatShortcutCombos(action.shortcut, isMac)
                       : null;
@@ -250,6 +252,8 @@ function CommandPaletteBody({
                         role="option"
                         aria-selected={isHighlighted}
                         aria-disabled={!enabled}
+                        aria-describedby={reasonId}
+                        title={reason ?? undefined}
                         className={[
                           styles.paletteOption,
                           isHighlighted ? styles.paletteOptionActive : "",
@@ -269,7 +273,11 @@ function CommandPaletteBody({
                         }}
                       >
                         <span className={styles.paletteOptionTitle}>{action.title}</span>
-                        {combos ? (
+                        {reason ? (
+                          <span id={reasonId} className={styles.paletteOptionReason}>
+                            {reason}
+                          </span>
+                        ) : combos ? (
                           <span className={styles.shortcutGroup}>
                             {combos.map((keys, comboIdx) => (
                               <span key={comboIdx} className={styles.shortcutCombo}>

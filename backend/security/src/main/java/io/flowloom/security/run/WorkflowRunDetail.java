@@ -12,6 +12,7 @@ public record WorkflowRunDetail(
     WorkflowId workflowId,
     RunStatus status,
     String triggerType,
+    Integer versionNumber,
     Map<String, Object> payload,
     Instant createdAt,
     Instant startedAt,

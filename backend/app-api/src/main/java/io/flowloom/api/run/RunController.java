@@ -308,7 +308,8 @@ public class RunController {
         summary.status().databaseValue(),
         summary.createdAt(),
         summary.startedAt(),
-        summary.finishedAt());
+        summary.finishedAt(),
+        summary.versionNumber());
   }
 
   private static RunDetailResponse toDetail(WorkflowRunDetail detail) {
@@ -323,6 +324,7 @@ public class RunController {
         detail.workflowId().value(),
         detail.status().databaseValue(),
         detail.triggerType(),
+        detail.versionNumber(),
         detail.payload(),
         detail.createdAt(),
         detail.startedAt(),

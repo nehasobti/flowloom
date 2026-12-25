@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef } from "react";
 import { Button } from "@/components/Button";
+import { trapTabKeyInContainer } from "@/lib/focus-trap";
 import type { SuggestionSources } from "@/lib/canvas/expression-suggest";
 import type { FieldPreviewState } from "@/lib/canvas/use-expression-preview";
 import type { ExpressionSyntaxError } from "@/lib/workflow-types";
@@ -92,31 +93,8 @@ export function ExpressionEditorDialog({
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Tab") {
-      const container = dialogRef.current;
-      if (!container) {
-        return;
-      }
-      const focusables = Array.from(
-        container.querySelectorAll<HTMLElement>(
-          'textarea:not([disabled]), input:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ),
-      );
-      if (focusables.length === 0) {
-        return;
-      }
-      const first = focusables[0]!;
-      const last = focusables[focusables.length - 1]!;
-      const active = document.activeElement as HTMLElement | null;
-      if (event.shiftKey) {
-        if (active === first || !active || !container.contains(active)) {
-          event.preventDefault();
-          last.focus();
-        }
-      } else if (active === last || !active || !container.contains(active)) {
-        event.preventDefault();
-        first.focus();
-      }
+    if (event.key === "Tab" && dialogRef.current) {
+      trapTabKeyInContainer(event, dialogRef.current);
     }
   };
 

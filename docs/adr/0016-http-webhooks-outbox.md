@@ -31,7 +31,7 @@ Completing Phase 2 requires workflows to interact with external systems in both 
    - `webhook_endpoints` stores at most one active endpoint per `(workflow_id, node_id)` identified by the SHA-256 hash (`TokenHash`) of a 32-byte `OpaqueToken`.
    - The raw capability token is returned once on creation. Re-creating for the same `(workflow_id, node_id)` rotates the token by atomically replacing the stored hash.
    - `POST /api/v1/hooks/{token}` is public (`permitAll`), enforces a 256 KiB JSON object body limit, and captures only the `content-type` and `user-agent` headers (never `Authorization`, `Cookie`, or arbitrary headers).
-   - Webhooks currently execute the workflow's `draft_graph` (validated at invocation time). Switching webhooks to published workflow versions is deferred to Phase 4; per-endpoint rate limiting is deferred to Phase 6.
+   - Webhooks currently execute the workflow's `draft_graph` (validated at invocation time). Switching webhooks to published workflow versions is deferred to Phase 4 (implemented in [ADR 0037](0037-publish.md)); per-endpoint rate limiting is deferred to Phase 6.
 
 5. **Transactional outbox**
    - `outbox_events` records `run.queued`, `run.started`, `node.started`, `node.succeeded`, `node.failed`, `run.succeeded`, and `run.failed` in the same PostgreSQL transaction as the state transition that produces each event.

@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useId, useRef, useState } from "react";
+import { trapTabKeyInContainer } from "@/lib/focus-trap";
 import type { CreateWorkflowActionState, WorkflowTemplateChoice } from "@/lib/workflow-types";
 import { Button } from "./Button";
 import { TextField } from "./TextField";
@@ -24,14 +25,6 @@ const INITIAL_STATE: CreateWorkflowActionState = {
   template: "blank",
   submissionId: 0,
 };
-
-function getFocusableElements(container: HTMLElement): HTMLElement[] {
-  return Array.from(
-    container.querySelectorAll<HTMLElement>(
-      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    ),
-  );
-}
 
 export function NewWorkflowDialog({
   open,
@@ -63,22 +56,7 @@ export function NewWorkflowDialog({
         return;
       }
       if (event.key === "Tab" && dialogRef.current) {
-        const focusable = getFocusableElements(dialogRef.current);
-        if (focusable.length === 0) {
-          return;
-        }
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (!first || !last) {
-          return;
-        }
-        if (event.shiftKey && document.activeElement === first) {
-          event.preventDefault();
-          last.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault();
-          first.focus();
-        }
+        trapTabKeyInContainer(event, dialogRef.current);
       }
     }
 

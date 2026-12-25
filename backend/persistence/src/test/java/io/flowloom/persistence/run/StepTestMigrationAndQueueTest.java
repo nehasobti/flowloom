@@ -70,7 +70,8 @@ class StepTestMigrationAndQueueTest {
 
     JdbcUserRepository userRepository = new JdbcUserRepository(jdbcClient);
     JdbcWorkspaceRepository workspaceRepository = new JdbcWorkspaceRepository(jdbcClient);
-    JdbcWorkflowRepository workflowRepository = new JdbcWorkflowRepository(jdbcClient, graphJson);
+    JdbcWorkflowRepository workflowRepository =
+        new JdbcWorkflowRepository(jdbcClient, txManager, graphJson);
     JdbcRunRepository runRepository =
         new JdbcRunRepository(jdbcClient, txManager, graphJson, mapCodec);
     JdbcJobQueue jobQueue = new JdbcJobQueue(jdbcClient, txManager, graphJson, mapCodec);

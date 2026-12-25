@@ -29,7 +29,12 @@ import {
 import type { PreviewExpressionsFn } from "@/lib/canvas/use-expression-preview";
 import { formatRunRelativeTime, type RunDetailResponse } from "@/lib/run-types";
 import { useRelativeTimeTick } from "@/lib/use-relative-time-tick";
-import type { ExpressionFunctionInfo, WorkflowGraph, WorkflowNode } from "@/lib/workflow-types";
+import type {
+  ExpressionFunctionInfo,
+  PublishedWorkflowInfo,
+  WorkflowGraph,
+  WorkflowNode,
+} from "@/lib/workflow-types";
 import { DataPanel } from "./DataPanel";
 import { SchemaForm } from "./SchemaForm";
 import { JsonInputPopover } from "./TestDataPopover";
@@ -46,6 +51,7 @@ export interface StepSettingsPanelProps {
   workspaceSlug?: string;
   workflowId?: string;
   graph?: WorkflowGraph;
+  publishedInfo?: PublishedWorkflowInfo | null;
   onClose: () => void;
   onRename: (nodeId: string, name: string) => void;
   onUpdateParameters: (
@@ -108,6 +114,7 @@ function WebhookSettingsFields({
   editable,
   workspaceSlug,
   workflowId,
+  publishedInfo = null,
   onFlushAutosave,
   onUnauthorized,
   loadWebhooks = listWebhooksAction,
@@ -117,6 +124,7 @@ function WebhookSettingsFields({
   editable: boolean;
   workspaceSlug?: string;
   workflowId?: string;
+  publishedInfo?: PublishedWorkflowInfo | null;
   onFlushAutosave?: () => Promise<boolean>;
   onUnauthorized?: () => void;
   loadWebhooks?: (workspaceSlug: string, workflowId: string) => Promise<ListWebhooksActionResult>;
@@ -227,8 +235,15 @@ function WebhookSettingsFields({
     ? formatRunRelativeTime(existingCreatedAt, tickNowMs > 0 ? new Date(tickNowMs) : undefined)
     : null;
 
+  const needsPublish =
+    !publishedInfo ||
+    (publishedInfo.webhookNodeIds !== undefined && !publishedInfo.webhookNodeIds.includes(node.id));
+
   return (
     <div className={styles.settingsFields}>
+      {needsPublish ? (
+        <p className={styles.webhookPublishHint}>Publish the workflow to make this address work.</p>
+      ) : null}
       {loading ? (
         <p className={styles.settingsInfoText}>Loading web address…</p>
       ) : createdUrl ? (
@@ -354,6 +369,7 @@ function StepSettingsForm({
   workspaceSlug,
   workflowId,
   graph,
+  publishedInfo = null,
   onRename,
   onUpdateParameters,
   onFormErrorChange,
@@ -510,6 +526,7 @@ function StepSettingsForm({
           editable={editable}
           workspaceSlug={workspaceSlug}
           workflowId={workflowId}
+          publishedInfo={publishedInfo}
           onFlushAutosave={onFlushAutosave}
           onUnauthorized={onUnauthorized}
           loadWebhooks={loadWebhooks}

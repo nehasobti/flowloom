@@ -41,8 +41,8 @@ class V1MigrationTest {
             .load();
 
     MigrateResult firstRun = flyway.migrate();
-    assertEquals(7, firstRun.migrationsExecuted);
-    assertEquals("7", firstRun.targetSchemaVersion);
+    assertEquals(8, firstRun.migrationsExecuted);
+    assertEquals("8", firstRun.targetSchemaVersion);
   }
 
   @BeforeEach
@@ -50,7 +50,7 @@ class V1MigrationTest {
     try (Connection conn = openConnection();
         Statement stmt = conn.createStatement()) {
       stmt.execute(
-          "TRUNCATE TABLE outbox_events, webhook_endpoints, jobs, node_executions, workflow_runs, workflows, invitations, refresh_tokens, members, workspaces, users");
+          "TRUNCATE TABLE outbox_events, webhook_endpoints, jobs, node_executions, workflow_runs, workflow_versions, workflows, invitations, refresh_tokens, members, workspaces, users");
     }
   }
 
@@ -58,7 +58,7 @@ class V1MigrationTest {
   void migratingAgainAppliesNothing() {
     MigrateResult secondRun = flyway.migrate();
     assertEquals(0, secondRun.migrationsExecuted);
-    assertEquals("7", flyway.info().current().getVersion().getVersion());
+    assertEquals("8", flyway.info().current().getVersion().getVersion());
   }
 
   @Test

@@ -85,7 +85,7 @@ class JdbcJobQueueTest {
 
     userRepository = new JdbcUserRepository(jdbcClient);
     workspaceRepository = new JdbcWorkspaceRepository(jdbcClient);
-    workflowRepository = new JdbcWorkflowRepository(jdbcClient, graphJson);
+    workflowRepository = new JdbcWorkflowRepository(jdbcClient, txManager, graphJson);
     runRepository = new JdbcRunRepository(jdbcClient, txManager, graphJson, mapCodec);
     jobQueue = new JdbcJobQueue(jdbcClient, txManager, graphJson, mapCodec);
   }
@@ -94,7 +94,7 @@ class JdbcJobQueueTest {
   void reset() {
     jdbcClient
         .sql(
-            "TRUNCATE TABLE outbox_events, webhook_endpoints, jobs, node_executions, workflow_runs, workflows, invitations, refresh_tokens, members, workspaces, users")
+            "TRUNCATE TABLE outbox_events, webhook_endpoints, jobs, node_executions, workflow_runs, workflow_versions, workflows, invitations, refresh_tokens, members, workspaces, users")
         .update();
     alice =
         userRepository.create(

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.flowloom.engine.graph.Edge;
+import io.flowloom.engine.graph.GraphError;
 import io.flowloom.engine.graph.GraphErrorCode;
 import io.flowloom.engine.graph.GraphValidator;
 import io.flowloom.engine.graph.Node;
@@ -28,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -284,6 +286,17 @@ class WorkflowServiceTest {
               Instant.ofEpochSecond(clockTick++));
       store.put(updated.id(), updated);
       return new SaveWorkflowResult.Saved(updated);
+    }
+
+    @Override
+    public PublishWorkflowResult publish(
+        WorkspaceId workspaceId,
+        WorkflowId workflowId,
+        long expectedRevision,
+        String message,
+        UserId publishedBy,
+        Function<WorkflowGraph, List<GraphError>> validator) {
+      throw new UnsupportedOperationException();
     }
   }
 }

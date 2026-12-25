@@ -183,6 +183,14 @@ test("Phase 3 webhook: build Webhook -> Set -> If -> (VIP, Standard), test-run f
   const firstHookUrl = await urlInput.inputValue();
   expect(firstHookUrl.includes("/api/v1/hooks/")).toBe(true);
 
+  // Publish the workflow so the live webhook address works
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
+  const publishDialog = page.getByRole("dialog", { name: "Publish workflow" });
+  await expect(publishDialog).toBeVisible();
+  await publishDialog.getByRole("button", { name: "Publish", exact: true }).click();
+  await expect(publishDialog).toBeHidden({ timeout: 10_000 });
+  await expect(page.getByText("Version 1 live", { exact: true })).toBeVisible();
+
   // POST {"amount": 50} to that URL -> 202 -> open Runs dropdown, newest run Succeeded and Standard ran
   const hookResp1 = await request.post(firstHookUrl, {
     data: { amount: 50 },
@@ -203,7 +211,12 @@ test("Phase 3 webhook: build Webhook -> Set -> If -> (VIP, Standard), test-run f
 
   await page.getByRole("menu", { name: "Recent runs" }).getByRole("menuitem").first().click();
   await expect(page).toHaveURL(/\?run=[0-9a-f-]{36}$/);
-  await expect(page.getByRole("status")).toHaveText("Succeeded", { timeout: 20_000 });
+  await expect(
+    page
+      .getByRole("complementary", { name: "Run results" })
+      .getByText("Succeeded", { exact: true })
+      .first(),
+  ).toBeVisible({ timeout: 20_000 });
   await expect(nodeCardByName(page, "Standard")).toHaveAttribute("data-run-status", "succeeded");
   await expect(nodeCardByName(page, "VIP")).toHaveAttribute("data-run-status", "not_run");
 
