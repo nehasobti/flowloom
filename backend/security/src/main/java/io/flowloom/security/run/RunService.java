@@ -3,6 +3,7 @@ package io.flowloom.security.run;
 import io.flowloom.engine.graph.GraphError;
 import io.flowloom.engine.graph.GraphValidator;
 import io.flowloom.engine.graph.Node;
+import io.flowloom.engine.graph.NodeId;
 import io.flowloom.engine.graph.NodeType;
 import io.flowloom.engine.graph.WorkflowGraph;
 import io.flowloom.engine.run.RunPlanner;
@@ -82,6 +83,45 @@ public final class RunService {
     }
 
     throw new NoManualTriggerException();
+  }
+
+  public StartedRun startStepTest(
+      UserId userId,
+      WorkspaceId workspaceId,
+      WorkflowId workflowId,
+      NodeId nodeId,
+      Map<String, Object> input,
+      RunId sourceRunId) {
+    Objects.requireNonNull(userId, "userId must not be null");
+    Objects.requireNonNull(workspaceId, "workspaceId must not be null");
+    Objects.requireNonNull(workflowId, "workflowId must not be null");
+    Objects.requireNonNull(nodeId, "nodeId must not be null");
+    Objects.requireNonNull(input, "input must not be null");
+
+    requirePermission(userId, workspaceId, Permission.WORKFLOW_EDIT);
+    Workflow workflow =
+        workflowRepository
+            .find(workspaceId, workflowId)
+            .orElseThrow(WorkflowNotFoundException::new);
+
+    WorkflowGraph graph = workflow.graph();
+    Node target = graph.node(nodeId).orElseThrow(StepNotFoundException::new);
+    if (target.type().isTrigger()) {
+      throw new TriggerStepNotTestableException();
+    }
+
+    if (sourceRunId != null
+        && !runRepository.existsNormalRun(workspaceId, workflowId, sourceRunId)) {
+      throw new RunNotFoundException();
+    }
+
+    List<GraphError> errors = WorkflowValidation.validateStep(graph, target);
+    if (!errors.isEmpty()) {
+      throw new RunInvalidWorkflowException(errors);
+    }
+
+    return runRepository.startStepTest(
+        workspaceId, workflowId, graph, target.id(), input, sourceRunId, userId);
   }
 
   public List<WorkflowRunSummary> listRuns(

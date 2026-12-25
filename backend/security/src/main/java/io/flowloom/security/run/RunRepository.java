@@ -26,6 +26,17 @@ public interface RunRepository {
       Map<String, Object> triggerPayload,
       UserId createdBy);
 
+  StartedRun startStepTest(
+      WorkspaceId workspaceId,
+      WorkflowId workflowId,
+      WorkflowGraph graph,
+      NodeId targetNodeId,
+      Map<String, Object> input,
+      RunId sourceRunId,
+      UserId createdBy);
+
+  boolean existsNormalRun(WorkspaceId workspaceId, WorkflowId workflowId, RunId runId);
+
   List<WorkflowRunSummary> listByWorkflow(
       WorkspaceId workspaceId, WorkflowId workflowId, int limit);
 

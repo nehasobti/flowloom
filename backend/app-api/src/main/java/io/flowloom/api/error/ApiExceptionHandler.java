@@ -11,6 +11,8 @@ import io.flowloom.security.identity.SignUpValidationException;
 import io.flowloom.security.run.NoManualTriggerException;
 import io.flowloom.security.run.RunInvalidWorkflowException;
 import io.flowloom.security.run.RunNotFoundException;
+import io.flowloom.security.run.StepNotFoundException;
+import io.flowloom.security.run.TriggerStepNotTestableException;
 import io.flowloom.security.run.UnsupportedNodeException;
 import io.flowloom.security.session.InvalidRefreshTokenException;
 import io.flowloom.security.webhook.InvalidWebhookNodeException;
@@ -214,6 +216,22 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
     problem.setTitle("Run not found");
     problem.setProperty("code", "not_found");
+    return problem;
+  }
+
+  @ExceptionHandler(StepNotFoundException.class)
+  public ProblemDetail handleStepNotFound(StepNotFoundException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
+    problem.setTitle("Step not found");
+    problem.setProperty("code", "not_found");
+    return problem;
+  }
+
+  @ExceptionHandler(TriggerStepNotTestableException.class)
+  public ProblemDetail handleTriggerStepNotTestable(TriggerStepNotTestableException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatusCode.valueOf(422));
+    problem.setTitle("Trigger steps cannot be tested");
+    problem.setProperty("code", "trigger_not_testable");
     return problem;
   }
 

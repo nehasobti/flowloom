@@ -4,6 +4,7 @@ import io.flowloom.engine.graph.Node;
 import io.flowloom.engine.graph.NodeId;
 import io.flowloom.engine.graph.WorkflowGraph;
 import io.flowloom.engine.run.RunPlanner;
+import io.flowloom.engine.run.RunTriggerType;
 import io.flowloom.persistence.workflow.WorkflowGraphJson;
 import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
@@ -16,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -73,13 +75,17 @@ public final class JdbcJobQueue {
       SELECT r.id AS run_id,
              COALESCE(r.started_at, r.created_at) AS started_at,
              r.graph,
+             r.trigger_type,
              ne.node_id,
              ne.input,
              COALESCE(
                (
                  SELECT jsonb_object_agg(prev.node_id, prev.output)
                  FROM node_executions prev
-                 WHERE prev.run_id = ne.run_id
+                 WHERE prev.run_id = CASE
+                                       WHEN r.trigger_type = 'step_test' THEN r.source_run_id
+                                       ELSE ne.run_id
+                                     END
                    AND prev.status = 'succeeded'
                    AND prev.id <> ne.id
                    AND prev.output IS NOT NULL
@@ -92,7 +98,7 @@ public final class JdbcJobQueue {
       """;
 
   private static final String LOCK_RUN_SQL =
-      "SELECT status, graph FROM workflow_runs WHERE id = :runId FOR UPDATE";
+      "SELECT status, graph, trigger_type FROM workflow_runs WHERE id = :runId FOR UPDATE";
 
   private static final String COMPLETE_JOB_FENCED_SQL =
       """
@@ -312,6 +318,8 @@ public final class JdbcJobQueue {
           UUID runId = rs.getObject("run_id", UUID.class);
           Instant startedAt = rs.getObject("started_at", OffsetDateTime.class).toInstant();
           WorkflowGraph graph = graphJson.fromJson(rs.getString("graph"));
+          RunTriggerType triggerType =
+              RunTriggerType.fromDatabaseValue(rs.getString("trigger_type"));
           NodeId nodeId = new NodeId(rs.getString("node_id"));
           Node node =
               graph
@@ -322,10 +330,18 @@ public final class JdbcJobQueue {
           Map<String, Object> succeededByNodeId =
               mapCodec.fromJson(rs.getString("succeeded_outputs"));
 
+          Set<NodeId> allowedUpstream =
+              triggerType == RunTriggerType.STEP_TEST
+                  ? RunPlanner.upstreamNodeIds(graph, nodeId)
+                  : null;
+
           Map<String, Map<String, Object>> nodeOutputs = new LinkedHashMap<>();
           Map<String, Object> triggerOutput = Map.of();
           if (succeededByNodeId != null) {
             for (Node graphNode : graph.nodes()) {
+              if (allowedUpstream != null && !allowedUpstream.contains(graphNode.id())) {
+                continue;
+              }
               Object rawOut = succeededByNodeId.get(graphNode.id().value());
               if (rawOut instanceof Map<?, ?> rawMap) {
                 Map<String, Object> typedOut = new LinkedHashMap<>();
@@ -393,7 +409,8 @@ public final class JdbcJobQueue {
           null);
 
       if (!"failed".equals(run.status())) {
-        List<NodeId> nextNodes = RunPlanner.nextNodes(run.graph(), job.nodeId(), outputPort);
+        List<NodeId> nextNodes =
+            RunPlanner.nextNodes(run.graph(), job.nodeId(), outputPort, run.triggerType());
         for (NodeId nextNodeId : nextNodes) {
           UUID nextNodeExecId =
               jdbcClient
@@ -590,7 +607,10 @@ public final class JdbcJobQueue {
   }
 
   private LockedRun mapLockedRun(ResultSet rs, int rowNum) throws SQLException {
-    return new LockedRun(rs.getString("status"), graphJson.fromJson(rs.getString("graph")));
+    return new LockedRun(
+        rs.getString("status"),
+        graphJson.fromJson(rs.getString("graph")),
+        RunTriggerType.fromDatabaseValue(rs.getString("trigger_type")));
   }
 
   private record ClaimRow(
@@ -601,7 +621,7 @@ public final class JdbcJobQueue {
       int maxAttempts,
       String workerId) {}
 
-  private record LockedRun(String status, WorkflowGraph graph) {}
+  private record LockedRun(String status, WorkflowGraph graph, RunTriggerType triggerType) {}
 
   private record ExhaustedJobRow(UUID jobId, UUID nodeExecutionId, int attempts) {}
 }

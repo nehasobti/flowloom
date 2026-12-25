@@ -2,7 +2,7 @@
 
 import { cookies } from "next/headers";
 import type { RunDetailResponse, RunSummaryResponse, StartRunResponse } from "@/lib/run-types";
-import { getRun, listRuns, startRun } from "@/lib/server/backend";
+import { getRun, listRuns, startRun, startStepTest } from "@/lib/server/backend";
 import { ACCESS_TOKEN_COOKIE } from "@/lib/server/session-cookies";
 import { isUuid } from "@/lib/workflow-types";
 
@@ -35,6 +35,41 @@ export async function startRunAction(
   }
 
   const result = await startRun(accessToken, workspaceId, workflowId, payload);
+  if (result.kind === "ok") {
+    return { kind: "ok", run: result.data };
+  }
+  if (result.kind === "unauthorized") {
+    return { kind: "unauthorized" };
+  }
+  return { kind: "error", message: result.message };
+}
+
+export async function startStepTestAction(
+  workspaceId: string,
+  workflowId: string,
+  nodeId: string,
+  input: Record<string, unknown>,
+  sourceRunId: string | null,
+): Promise<StartRunActionResult> {
+  if (!isUuid(workspaceId) || !isUuid(workflowId) || !nodeId.trim()) {
+    return { kind: "error", message: "Step not found." };
+  }
+  if (sourceRunId !== null && !isUuid(sourceRunId)) {
+    return { kind: "error", message: "Source run not found." };
+  }
+  const accessToken = (await cookies()).get(ACCESS_TOKEN_COOKIE)?.value;
+  if (!accessToken) {
+    return { kind: "unauthorized" };
+  }
+
+  const result = await startStepTest(
+    accessToken,
+    workspaceId,
+    workflowId,
+    nodeId,
+    input,
+    sourceRunId,
+  );
   if (result.kind === "ok") {
     return { kind: "ok", run: result.data };
   }

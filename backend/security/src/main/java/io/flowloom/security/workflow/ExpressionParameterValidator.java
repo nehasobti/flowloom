@@ -42,6 +42,17 @@ public final class ExpressionParameterValidator {
     return Collections.unmodifiableList(errors);
   }
 
+  public static List<GraphError> validateNode(WorkflowGraph graph, Node node) {
+    Objects.requireNonNull(graph, "graph must not be null");
+    Objects.requireNonNull(node, "node must not be null");
+    Map<NodeId, StepOutputTypes.NodeTypes> typesByNode = StepOutputTypes.forGraph(graph);
+    StepOutputTypes.NodeTypes nodeTypes = typesByNode.get(node.id());
+    TypeEnvironment env = nodeTypes != null ? nodeTypes.environment() : TypeEnvironment.empty();
+    List<GraphError> errors = new ArrayList<>();
+    walkMap(node.id(), node.parameters(), "", env, errors);
+    return Collections.unmodifiableList(errors);
+  }
+
   private static void walkMap(
       NodeId nodeId, Map<?, ?> map, String basePath, TypeEnvironment env, List<GraphError> errors) {
     for (Map.Entry<?, ?> entry : map.entrySet()) {

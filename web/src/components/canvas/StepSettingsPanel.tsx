@@ -14,6 +14,13 @@ import type { SuggestionSources } from "@/lib/canvas/expression-suggest";
 import { NODE_TYPE_META } from "@/lib/canvas/graph-to-flow";
 import { schemaAllowsExpressions, type ParameterSchema } from "@/lib/canvas/parameter-schema";
 import { validateNodeName } from "@/lib/canvas/step-settings";
+import {
+  resolveDefaultStepTestInput,
+  resolveInitialStepTestInput,
+  writeStoredStepTestInput,
+  type StepTestRecord,
+} from "@/lib/canvas/step-test";
+import type { StartStepTestOutcome } from "@/lib/canvas/use-step-tests";
 import type { ValidateExpressionsFn } from "@/lib/canvas/use-expression-check";
 import {
   useExpressionFields,
@@ -25,6 +32,7 @@ import { useRelativeTimeTick } from "@/lib/use-relative-time-tick";
 import type { ExpressionFunctionInfo, WorkflowGraph, WorkflowNode } from "@/lib/workflow-types";
 import { DataPanel } from "./DataPanel";
 import { SchemaForm } from "./SchemaForm";
+import { JsonInputPopover } from "./TestDataPopover";
 import styles from "./WorkflowCanvas.module.css";
 
 export interface StepSettingsPanelProps {
@@ -64,6 +72,16 @@ export interface StepSettingsPanelProps {
   sampleOutputsByName?: ReadonlyMap<string, Record<string, unknown>> | null;
   sampleTrigger?: Record<string, unknown> | null;
   sampleRun?: RunDetailResponse | null;
+  stepTestsByNodeId?: ReadonlyMap<string, StepTestRecord>;
+  stepTest?: StepTestRecord | null;
+  stepTestSeq?: number;
+  stepTestStarting?: boolean;
+  stepProblemReason?: string | null;
+  onRunStepTest?: (
+    nodeId: string,
+    input: Record<string, unknown>,
+    sourceRunId: string | null,
+  ) => Promise<StartStepTestOutcome>;
   latestFinishedRunId?: string | null;
   fetchRun?: (runId: string) => Promise<GetRunActionResult>;
   onSampleRunLoaded?: (run: RunDetailResponse) => void;
@@ -320,6 +338,7 @@ function WebhookSettingsFields({
 }
 
 interface StepSettingsFormProps extends StepSettingsPanelProps {
+  closeButtonRef: React.RefObject<HTMLButtonElement | null>;
   onRegisterInsertHandler: (handler: ((payload: DataFieldPayload) => string | null) | null) => void;
   onDataInsertNotice: (message: string | null) => void;
 }
@@ -335,7 +354,6 @@ function StepSettingsForm({
   workspaceSlug,
   workflowId,
   graph,
-  onClose,
   onRename,
   onUpdateParameters,
   onFormErrorChange,
@@ -354,12 +372,12 @@ function StepSettingsForm({
   sampleTrigger = null,
   focusRequestSeq = 0,
   onFocusRequestHandled,
+  closeButtonRef,
   onRegisterInsertHandler,
   onDataInsertNotice,
 }: StepSettingsFormProps) {
   const nameId = useId();
   const nameInputRef = useRef<HTMLInputElement>(null);
-  const closeButtonRef = useRef<HTMLButtonElement>(null);
   const lastHandledFocusSeqRef = useRef(0);
   const [nameInput, setNameInput] = useState<string>(node.name);
   const [nameError, setNameError] = useState<string | null>(null);
@@ -376,7 +394,7 @@ function StepSettingsForm({
       closeButtonRef.current?.focus();
     }
     onFocusRequestHandled?.(focusRequestSeq);
-  }, [editable, focusRequestSeq, onFocusRequestHandled]);
+  }, [closeButtonRef, editable, focusRequestSeq, onFocusRequestHandled]);
 
   const staticFields = useExpressionFields({
     workspaceSlug,
@@ -438,25 +456,10 @@ function StepSettingsForm({
     onRename(node.id, nameInput);
   };
 
-  const meta = NODE_TYPE_META[node.type];
   const showServerAlerts = serverParameterErrors.length > 0 && combinedFormError === null;
 
   return (
     <>
-      <div className={styles.settingsHeader}>
-        <h2 className={styles.settingsTitle}>{meta.typeLabel}</h2>
-        <button
-          ref={closeButtonRef}
-          type="button"
-          className={styles.closeRunButton}
-          onClick={onClose}
-          aria-label="Close step settings"
-          title="Close"
-        >
-          ✕
-        </button>
-      </div>
-
       <div className={styles.settingsFieldGroup}>
         <label htmlFor={nameId} className={styles.settingsLabel}>
           Name
@@ -568,9 +571,70 @@ function StepSettingsForm({
 }
 
 export function StepSettingsPanel(props: StepSettingsPanelProps) {
-  const { onClose } = props;
+  const {
+    node,
+    editable,
+    workflowId,
+    graph,
+    sampleRun = null,
+    stepTestsByNodeId,
+    stepTest = null,
+    stepTestSeq = 0,
+    stepTestStarting = false,
+    stepProblemReason = null,
+    onRunStepTest,
+    onClose,
+  } = props;
   const insertHandlerRef = useRef<((payload: DataFieldPayload) => string | null) | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const testButtonRef = useRef<HTMLButtonElement | null>(null);
   const [dataInsertNotice, setDataInsertNotice] = useState<string | null>(null);
+  const [testPopoverOpen, setTestPopoverOpen] = useState(false);
+  const [testInputText, setTestInputText] = useState("{}");
+  const [testServerError, setTestServerError] = useState<string | null>(null);
+
+  const meta = NODE_TYPE_META[node.type];
+  const showTestButton = editable && !meta.isTrigger && Boolean(onRunStepTest);
+
+  const handleOpenTestPopover = () => {
+    setTestServerError(null);
+    setTestInputText(
+      resolveInitialStepTestInput({
+        workflowId: workflowId ?? "",
+        graph,
+        nodeId: node.id,
+        sampleRun,
+        stepTestsByNodeId,
+      }),
+    );
+    setTestPopoverOpen(true);
+  };
+
+  const handleResetTestInput = () => {
+    setTestServerError(null);
+    setTestInputText(
+      resolveDefaultStepTestInput({
+        graph,
+        nodeId: node.id,
+        sampleRun,
+        stepTestsByNodeId,
+      }),
+    );
+  };
+
+  const handleSubmitStepTest = async (payload: Record<string, unknown>, rawText: string) => {
+    if (!onRunStepTest || stepTestStarting) {
+      return;
+    }
+    writeStoredStepTestInput(workflowId ?? "", node.id, rawText);
+    setTestServerError(null);
+    const outcome = await onRunStepTest(node.id, payload, sampleRun?.id ?? null);
+    if (outcome.ok) {
+      setTestPopoverOpen(false);
+    } else if (outcome.errorMessage) {
+      setTestServerError(outcome.errorMessage);
+    }
+  };
 
   const handleRegisterInsertHandler = useCallback(
     (handler: ((payload: DataFieldPayload) => string | null) | null) => {
@@ -618,10 +682,62 @@ export function StepSettingsPanel(props: StepSettingsPanelProps) {
 
   return (
     <aside className={styles.settingsPanel} role="complementary" aria-label="Step settings">
+      <div className={styles.settingsPinnedHeader}>
+        <div className={styles.settingsHeader}>
+          <h2 className={styles.settingsTitle}>{meta.typeLabel}</h2>
+          <div className={styles.settingsHeaderActions}>
+            {showTestButton ? (
+              <div className={styles.stepTestAnchor}>
+                <Button
+                  ref={testButtonRef}
+                  type="button"
+                  variant="secondary"
+                  disabled={Boolean(stepProblemReason) || stepTestStarting}
+                  title={stepProblemReason ?? undefined}
+                  aria-description={stepProblemReason ?? undefined}
+                  onClick={handleOpenTestPopover}
+                >
+                  Test this step
+                </Button>
+                <JsonInputPopover
+                  open={testPopoverOpen}
+                  title={`Test ${node.name}`}
+                  helpText="This runs the step for real. Other steps do not run."
+                  textareaLabel="Sample input JSON"
+                  submitLabel="Run test"
+                  submitting={stepTestStarting}
+                  serverError={testServerError}
+                  text={testInputText}
+                  onTextChange={setTestInputText}
+                  onReset={handleResetTestInput}
+                  onClose={() => setTestPopoverOpen(false)}
+                  onSubmit={(payload, rawText) => {
+                    void handleSubmitStepTest(payload, rawText);
+                  }}
+                  anchorRef={testButtonRef}
+                  floating={true}
+                  className={styles.stepTestPopover}
+                />
+              </div>
+            ) : null}
+            <button
+              ref={closeButtonRef}
+              type="button"
+              className={styles.closeRunButton}
+              onClick={onClose}
+              aria-label="Close step settings"
+              title="Close"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      </div>
       <div className={styles.settingsScrollBody}>
         <StepSettingsForm
           key={`${props.node.id}-${props.formResetKey ?? 0}`}
           {...props}
+          closeButtonRef={closeButtonRef}
           onRegisterInsertHandler={handleRegisterInsertHandler}
           onDataInsertNotice={setDataInsertNotice}
         />
@@ -631,7 +747,9 @@ export function StepSettingsPanel(props: StepSettingsPanelProps) {
         node={props.node}
         graph={props.graph}
         editable={props.editable}
-        sampleRun={props.sampleRun ?? null}
+        sampleRun={sampleRun}
+        stepTest={stepTest}
+        stepTestSeq={stepTestSeq}
         latestFinishedRunId={props.latestFinishedRunId ?? null}
         fetchRun={props.fetchRun}
         onSampleRunLoaded={props.onSampleRunLoaded}
