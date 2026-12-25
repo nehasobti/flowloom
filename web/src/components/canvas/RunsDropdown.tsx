@@ -123,6 +123,9 @@ export function RunsDropdown({ runs, activeRunId, onSelectRun, onOpen }: RunsDro
                     aria-hidden="true"
                   />
                   <span className={styles.runsItemStatus}>{formatRunStatus(item.status)}</span>
+                  <span className={styles.runsItemSource}>
+                    {item.versionNumber != null ? `Version ${item.versionNumber}` : "Draft"}
+                  </span>
                   <span className={styles.runsItemTime}>{relativeText}</span>
                   <span className={styles.runsItemDuration}>{durationText}</span>
                 </button>

@@ -5,7 +5,17 @@ import java.time.Instant;
 import java.util.Objects;
 
 public record WorkflowRunSummary(
-    RunId id, RunStatus status, Instant createdAt, Instant startedAt, Instant finishedAt) {
+    RunId id,
+    RunStatus status,
+    Instant createdAt,
+    Instant startedAt,
+    Instant finishedAt,
+    Integer versionNumber) {
+
+  public WorkflowRunSummary(
+      RunId id, RunStatus status, Instant createdAt, Instant startedAt, Instant finishedAt) {
+    this(id, status, createdAt, startedAt, finishedAt, null);
+  }
 
   public WorkflowRunSummary {
     Objects.requireNonNull(id, "id must not be null");

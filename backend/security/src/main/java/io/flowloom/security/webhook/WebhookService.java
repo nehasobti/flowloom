@@ -126,25 +126,26 @@ public final class WebhookService {
     WebhookTarget target =
         webhookRepository.findByTokenHash(hash).orElseThrow(WebhookNotFoundException::new);
 
-    Workflow workflow =
-        workflowRepository
-            .find(target.workspaceId(), target.workflowId())
-            .orElseThrow(WebhookNotFoundException::new);
+    if (target.publishedVersionId() == null || target.publishedGraph() == null) {
+      throw new WebhookWorkflowNotPublishedException("Workflow has not been published");
+    }
 
-    WorkflowGraph graph = workflow.graph();
+    WorkflowGraph graph = target.publishedGraph();
+    Optional<Node> triggerNode = graph.node(target.nodeId());
+    if (triggerNode.isEmpty() || triggerNode.get().type() != NodeType.WEBHOOK_TRIGGER) {
+      throw new WebhookWorkflowNotPublishedException(
+          "Webhook step is not in the published version");
+    }
+
     List<GraphError> errors = WorkflowValidation.validate(graphValidator, graph);
     if (!errors.isEmpty()) {
       throw new WebhookWorkflowInvalidException(errors);
     }
 
-    Optional<Node> triggerNode = graph.node(target.nodeId());
-    if (triggerNode.isEmpty() || triggerNode.get().type() != NodeType.WEBHOOK_TRIGGER) {
-      throw new WebhookWorkflowInvalidException(List.of());
-    }
-
-    return runRepository.startWebhookRun(
+    return runRepository.startLiveWebhookRun(
         target.workspaceId(),
         target.workflowId(),
+        target.publishedVersionId(),
         graph,
         target.nodeId(),
         webhookPayload,

@@ -21,6 +21,9 @@ import type {
   ExpressionSyntaxError,
   ExpressionValidationItem,
   GraphErrorResponse,
+  PublishWorkflowResponse,
+  PublishedByResponse,
+  PublishedWorkflowInfo,
   SaveWorkflowDraftInput,
   WorkflowEdge,
   WorkflowGraph,
@@ -108,6 +111,69 @@ function isWorkflowNodeType(value: unknown): value is WorkflowNodeType {
   );
 }
 
+function parsePublishedBy(body: unknown): PublishedByResponse | null {
+  if (!isRecord(body) || typeof body.id !== "string" || typeof body.displayName !== "string") {
+    return null;
+  }
+  return { id: body.id, displayName: body.displayName };
+}
+
+function parsePublishedWorkflowInfo(body: unknown): PublishedWorkflowInfo | null | undefined {
+  if (body === null || body === undefined) {
+    return null;
+  }
+  if (
+    !isRecord(body) ||
+    typeof body.versionNumber !== "number" ||
+    typeof body.publishedAt !== "string" ||
+    typeof body.hasUnpublishedChanges !== "boolean"
+  ) {
+    return undefined;
+  }
+  const publishedBy = parsePublishedBy(body.publishedBy);
+  if (!publishedBy) {
+    return undefined;
+  }
+  let webhookNodeIds: string[] | undefined;
+  if (body.webhookNodeIds !== undefined) {
+    if (
+      !Array.isArray(body.webhookNodeIds) ||
+      !body.webhookNodeIds.every((id): id is string => typeof id === "string")
+    ) {
+      return undefined;
+    }
+    webhookNodeIds = body.webhookNodeIds;
+  }
+  return {
+    versionNumber: body.versionNumber,
+    publishedAt: body.publishedAt,
+    publishedBy,
+    hasUnpublishedChanges: body.hasUnpublishedChanges,
+    ...(webhookNodeIds !== undefined ? { webhookNodeIds } : {}),
+  };
+}
+
+function parsePublishWorkflowResponse(body: unknown): PublishWorkflowResponse | null {
+  if (
+    !isRecord(body) ||
+    typeof body.versionNumber !== "number" ||
+    (body.message !== null && body.message !== undefined && typeof body.message !== "string") ||
+    typeof body.publishedAt !== "string"
+  ) {
+    return null;
+  }
+  const publishedBy = parsePublishedBy(body.publishedBy);
+  if (!publishedBy) {
+    return null;
+  }
+  return {
+    versionNumber: body.versionNumber,
+    message: typeof body.message === "string" ? body.message : null,
+    publishedAt: body.publishedAt,
+    publishedBy,
+  };
+}
+
 function parseWorkflowSummary(body: unknown): WorkflowSummaryResponse | null {
   if (
     !isRecord(body) ||
@@ -117,10 +183,19 @@ function parseWorkflowSummary(body: unknown): WorkflowSummaryResponse | null {
   ) {
     return null;
   }
+  if (
+    body.publishedVersionNumber !== undefined &&
+    body.publishedVersionNumber !== null &&
+    typeof body.publishedVersionNumber !== "number"
+  ) {
+    return null;
+  }
   return {
     id: body.id,
     name: body.name,
     updatedAt: body.updatedAt,
+    publishedVersionNumber:
+      typeof body.publishedVersionNumber === "number" ? body.publishedVersionNumber : null,
   };
 }
 
@@ -241,6 +316,10 @@ function parseWorkflowResponse(body: unknown): WorkflowResponse | null {
     }
     errors.push(parsed);
   }
+  const published = parsePublishedWorkflowInfo(body.published);
+  if (published === undefined) {
+    return null;
+  }
   return {
     id: body.id,
     workspaceId: body.workspaceId,
@@ -250,6 +329,7 @@ function parseWorkflowResponse(body: unknown): WorkflowResponse | null {
     errors,
     createdAt: body.createdAt,
     updatedAt: body.updatedAt,
+    published,
   };
 }
 
@@ -873,6 +953,118 @@ export async function saveWorkflowDraft(
   return { kind: "unavailable" };
 }
 
+export type PublishWorkflowErrorCode =
+  | "invalid_message"
+  | "revision_conflict"
+  | "nothing_to_publish"
+  | "invalid_workflow"
+  | "forbidden"
+  | "not_found"
+  | "unavailable";
+
+export type PublishWorkflowResult =
+  | { kind: "ok"; data: PublishWorkflowResponse }
+  | { kind: "unauthorized" }
+  | { kind: "error"; code: PublishWorkflowErrorCode; message: string };
+
+export async function publishWorkflow(
+  accessToken: string,
+  workspaceId: string,
+  workflowId: string,
+  revision: number,
+  message: string | null,
+  fetchImpl: FetchLike = globalThis.fetch,
+  baseUrl: string = getApiBaseUrl(),
+): Promise<PublishWorkflowResult> {
+  let response: Response;
+  try {
+    response = await fetchImpl(
+      `${baseUrl}/api/v1/workspaces/${encodeURIComponent(workspaceId)}/workflows/${encodeURIComponent(workflowId)}/publish`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ revision, message }),
+        cache: "no-store",
+      },
+    );
+  } catch {
+    return {
+      kind: "error",
+      code: "unavailable",
+      message: "Flowloom is unavailable. Try again in a moment.",
+    };
+  }
+
+  const body = await readJsonSafely(response);
+  if (response.status === 201) {
+    const published = parsePublishWorkflowResponse(body);
+    return published
+      ? { kind: "ok", data: published }
+      : {
+          kind: "error",
+          code: "unavailable",
+          message: "Flowloom is unavailable. Try again in a moment.",
+        };
+  }
+  if (response.status === 401) {
+    return { kind: "unauthorized" };
+  }
+  if (response.status === 400) {
+    const fieldErrors = parseFieldErrors(body);
+    const firstMsg =
+      fieldErrors[0]?.message ??
+      (isRecord(body) && typeof body.detail === "string"
+        ? body.detail
+        : "Message must be at most 500 characters.");
+    return { kind: "error", code: "invalid_message", message: firstMsg };
+  }
+  if (response.status === 403) {
+    return {
+      kind: "error",
+      code: "forbidden",
+      message: "You don't have permission to publish this workflow.",
+    };
+  }
+  if (response.status === 404) {
+    return {
+      kind: "error",
+      code: "not_found",
+      message: "This workflow could not be found.",
+    };
+  }
+  if (response.status === 409) {
+    const problemCode = isRecord(body) && typeof body.code === "string" ? body.code : null;
+    if (problemCode === "nothing_to_publish") {
+      return {
+        kind: "error",
+        code: "nothing_to_publish",
+        message: "No changes to publish.",
+      };
+    }
+    return {
+      kind: "error",
+      code: "revision_conflict",
+      message: "Edited elsewhere – Reload",
+    };
+  }
+  if (response.status === 422) {
+    return {
+      kind: "error",
+      code: "invalid_workflow",
+      message: "Fix the workflow problems before publishing.",
+    };
+  }
+  return {
+    kind: "error",
+    code: "unavailable",
+    message: "Flowloom is unavailable. Try again in a moment.",
+  };
+}
+
 export type StartRunErrorCode =
   | "invalid_workflow"
   | "no_manual_trigger"
@@ -932,12 +1124,20 @@ function parseRunSummary(body: unknown): RunSummaryResponse | null {
   ) {
     return null;
   }
+  if (
+    body.versionNumber !== undefined &&
+    body.versionNumber !== null &&
+    typeof body.versionNumber !== "number"
+  ) {
+    return null;
+  }
   return {
     id: body.id,
     status: body.status,
     createdAt: body.createdAt,
     startedAt: body.startedAt,
     finishedAt: body.finishedAt,
+    versionNumber: typeof body.versionNumber === "number" ? body.versionNumber : null,
   };
 }
 
@@ -1019,6 +1219,13 @@ function parseRunDetail(body: unknown): RunDetailResponse | null {
     }
     nodes.push(parsed);
   }
+  if (
+    body.versionNumber !== undefined &&
+    body.versionNumber !== null &&
+    typeof body.versionNumber !== "number"
+  ) {
+    return null;
+  }
   return {
     id: body.id,
     workflowId: body.workflowId,
@@ -1030,6 +1237,7 @@ function parseRunDetail(body: unknown): RunDetailResponse | null {
     finishedAt: body.finishedAt,
     error,
     nodes,
+    versionNumber: typeof body.versionNumber === "number" ? body.versionNumber : null,
   };
 }
 

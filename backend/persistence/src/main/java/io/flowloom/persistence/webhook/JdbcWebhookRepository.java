@@ -1,6 +1,8 @@
 package io.flowloom.persistence.webhook;
 
 import io.flowloom.engine.graph.NodeId;
+import io.flowloom.engine.graph.WorkflowGraph;
+import io.flowloom.persistence.workflow.WorkflowGraphJson;
 import io.flowloom.security.identity.UserId;
 import io.flowloom.security.token.TokenHash;
 import io.flowloom.security.webhook.WebhookEndpointSummary;
@@ -40,16 +42,25 @@ public final class JdbcWebhookRepository implements WebhookRepository {
 
   private static final String FIND_BY_TOKEN_HASH_SQL =
       """
-      SELECT w.workspace_id, e.workflow_id, e.node_id, e.created_by
+      SELECT w.workspace_id, e.workflow_id, e.node_id, e.created_by,
+             v.id AS published_version_id,
+             v.graph AS published_graph
       FROM webhook_endpoints e
       JOIN workflows w ON w.id = e.workflow_id
+      LEFT JOIN workflow_versions v ON v.id = w.published_version_id
       WHERE e.token_hash = :tokenHash
       """;
 
   private final JdbcClient jdbcClient;
+  private final WorkflowGraphJson graphJson;
 
   public JdbcWebhookRepository(JdbcClient jdbcClient) {
+    this(jdbcClient, new WorkflowGraphJson());
+  }
+
+  public JdbcWebhookRepository(JdbcClient jdbcClient, WorkflowGraphJson graphJson) {
     this.jdbcClient = Objects.requireNonNull(jdbcClient, "jdbcClient must not be null");
+    this.graphJson = Objects.requireNonNull(graphJson, "graphJson must not be null");
   }
 
   @Override
@@ -101,12 +112,19 @@ public final class JdbcWebhookRepository implements WebhookRepository {
     return jdbcClient
         .sql(FIND_BY_TOKEN_HASH_SQL)
         .param("tokenHash", tokenHash.bytes())
-        .query((rs, rowNum) ->
-            new WebhookTarget(
-                new WorkspaceId(rs.getObject("workspace_id", UUID.class)),
-                new WorkflowId(rs.getObject("workflow_id", UUID.class)),
-                new NodeId(rs.getString("node_id")),
-                new UserId(rs.getObject("created_by", UUID.class))))
+        .query((rs, rowNum) -> {
+          UUID publishedVersionId = rs.getObject("published_version_id", UUID.class);
+          String publishedGraphJson = rs.getString("published_graph");
+          WorkflowGraph publishedGraph =
+              publishedGraphJson == null ? null : graphJson.fromJson(publishedGraphJson);
+          return new WebhookTarget(
+              new WorkspaceId(rs.getObject("workspace_id", UUID.class)),
+              new WorkflowId(rs.getObject("workflow_id", UUID.class)),
+              new NodeId(rs.getString("node_id")),
+              new UserId(rs.getObject("created_by", UUID.class)),
+              publishedVersionId,
+              publishedGraph);
+        })
         .optional();
   }
 }

@@ -10,6 +10,7 @@ import io.flowloom.security.workspace.WorkspaceRepository;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
 import tools.jackson.databind.ObjectMapper;
 
 @Configuration
@@ -31,8 +32,11 @@ public class WorkflowConfiguration {
   }
 
   @Bean
-  WorkflowRepository workflowRepository(JdbcClient jdbcClient, WorkflowGraphJson graphJson) {
-    return new JdbcWorkflowRepository(jdbcClient, graphJson);
+  WorkflowRepository workflowRepository(
+      JdbcClient jdbcClient,
+      PlatformTransactionManager transactionManager,
+      WorkflowGraphJson graphJson) {
+    return new JdbcWorkflowRepository(jdbcClient, transactionManager, graphJson);
   }
 
   @Bean

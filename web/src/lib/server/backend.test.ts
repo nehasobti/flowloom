@@ -532,6 +532,7 @@ describe("backend client", () => {
           createdAt: "2026-12-18T10:00:00Z",
           startedAt: "2026-12-18T10:00:01Z",
           finishedAt: "2026-12-18T10:00:02Z",
+          versionNumber: null,
         },
       ],
     });

@@ -124,6 +124,7 @@ class HealthEndpointTest {
                 "users",
                 "webhook_endpoints",
                 "workflow_runs",
+                "workflow_versions",
                 "workflows",
                 "workspaces")));
 
@@ -131,6 +132,6 @@ class HealthEndpointTest {
         jdbcTemplate.queryForList(
             "SELECT version FROM flyway_schema_history WHERE success = true ORDER BY installed_rank",
             String.class);
-    assertEquals(List.of("1", "2", "3", "4", "5", "6", "7"), appliedVersions);
+    assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8"), appliedVersions);
   }
 }

@@ -2,6 +2,7 @@ package io.flowloom.api.config;
 
 import io.flowloom.engine.graph.GraphValidator;
 import io.flowloom.persistence.webhook.JdbcWebhookRepository;
+import io.flowloom.persistence.workflow.WorkflowGraphJson;
 import io.flowloom.security.run.RunRepository;
 import io.flowloom.security.webhook.WebhookRepository;
 import io.flowloom.security.webhook.WebhookService;
@@ -16,8 +17,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 public class WebhookConfiguration {
 
   @Bean
-  WebhookRepository webhookRepository(JdbcClient jdbcClient) {
-    return new JdbcWebhookRepository(jdbcClient);
+  WebhookRepository webhookRepository(JdbcClient jdbcClient, WorkflowGraphJson graphJson) {
+    return new JdbcWebhookRepository(jdbcClient, graphJson);
   }
 
   @Bean

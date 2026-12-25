@@ -11,8 +11,10 @@ import {
   listWebhooks,
   listWorkspaces,
   previewExpressions,
+  publishWorkflow,
   saveWorkflowDraft,
   validateExpressions,
+  type PublishWorkflowErrorCode,
   type WebhookEndpointSummary,
 } from "@/lib/server/backend";
 import { getPublicApiBaseUrl } from "@/lib/server/config";
@@ -25,6 +27,7 @@ import {
   type ExpressionFunctionInfo,
   type ExpressionPreviewItem,
   type ExpressionValidationItem,
+  type PublishWorkflowResponse,
   type SaveWorkflowDraftInput,
   type WorkflowGraph,
   type WorkflowResponse,
@@ -171,6 +174,64 @@ export async function saveWorkflowDraftAction(
     return { ok: false, kind: "invalid" };
   }
   return { ok: false, kind: "unavailable" };
+}
+
+export type PublishWorkflowActionResult =
+  | { ok: true; published: PublishWorkflowResponse }
+  | { ok: false; kind: "unauthorized" }
+  | { ok: false; kind: "error"; code: PublishWorkflowErrorCode; message: string };
+
+export async function publishWorkflowAction(
+  workspaceSlug: string,
+  workflowId: string,
+  revision: number,
+  message: string | null,
+): Promise<PublishWorkflowActionResult> {
+  if (!isUuid(workflowId)) {
+    return {
+      ok: false,
+      kind: "error",
+      code: "not_found",
+      message: "This workflow could not be found.",
+    };
+  }
+
+  const accessToken = (await cookies()).get(ACCESS_TOKEN_COOKIE)?.value;
+  if (!accessToken) {
+    return { ok: false, kind: "unauthorized" };
+  }
+
+  const workspacesResult = await listWorkspaces(accessToken);
+  if (workspacesResult.kind === "unauthorized") {
+    return { ok: false, kind: "unauthorized" };
+  }
+  if (workspacesResult.kind !== "ok") {
+    return {
+      ok: false,
+      kind: "error",
+      code: "unavailable",
+      message: UNAVAILABLE_MESSAGE,
+    };
+  }
+
+  const workspace = workspacesResult.data.find((w) => w.slug === workspaceSlug);
+  if (!workspace) {
+    return {
+      ok: false,
+      kind: "error",
+      code: "forbidden",
+      message: "You don't have permission to publish this workflow.",
+    };
+  }
+
+  const result = await publishWorkflow(accessToken, workspace.id, workflowId, revision, message);
+  if (result.kind === "ok") {
+    return { ok: true, published: result.data };
+  }
+  if (result.kind === "unauthorized") {
+    return { ok: false, kind: "unauthorized" };
+  }
+  return { ok: false, kind: "error", code: result.code, message: result.message };
 }
 
 export type WebhookActionErrorKind =

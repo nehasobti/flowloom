@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 
 class ExpressionParameterValidatorTest {
@@ -171,6 +172,17 @@ class ExpressionParameterValidatorTest {
               long expectedRevision) {
             return new SaveWorkflowResult.Saved(stored);
           }
+
+          @Override
+          public PublishWorkflowResult publish(
+              WorkspaceId wsId,
+              WorkflowId wfId,
+              long expectedRevision,
+              String message,
+              UserId publishedBy,
+              Function<WorkflowGraph, List<GraphError>> validator) {
+            throw new UnsupportedOperationException();
+          }
         };
 
     RunRepository runRepo =
@@ -189,6 +201,18 @@ class ExpressionParameterValidatorTest {
           public StartedRun startWebhookRun(
               WorkspaceId wsId,
               WorkflowId wfId,
+              WorkflowGraph graph,
+              NodeId triggerNodeId,
+              Map<String, Object> payload,
+              UserId triggeredBy) {
+            throw new AssertionError("Run must not start when expression is invalid");
+          }
+
+          @Override
+          public StartedRun startLiveWebhookRun(
+              WorkspaceId wsId,
+              WorkflowId wfId,
+              UUID workflowVersionId,
               WorkflowGraph graph,
               NodeId triggerNodeId,
               Map<String, Object> payload,

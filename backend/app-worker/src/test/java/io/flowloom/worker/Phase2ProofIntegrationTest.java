@@ -88,7 +88,7 @@ class Phase2ProofIntegrationTest {
 
     JdbcUserRepository userRepo = new JdbcUserRepository(jdbcClient);
     JdbcWorkspaceRepository wsRepo = new JdbcWorkspaceRepository(jdbcClient);
-    JdbcWorkflowRepository wfRepo = new JdbcWorkflowRepository(jdbcClient, graphJson);
+    JdbcWorkflowRepository wfRepo = new JdbcWorkflowRepository(jdbcClient, txManager, graphJson);
     JdbcRunRepository runRepo = new JdbcRunRepository(jdbcClient, txManager, graphJson, mapCodec);
     JdbcJobQueue jobQueue = new JdbcJobQueue(jdbcClient, txManager, graphJson, mapCodec);
     JdbcWebhookRepository webhookRepo = new JdbcWebhookRepository(jdbcClient);
@@ -182,6 +182,7 @@ class Phase2ProofIntegrationTest {
           wfRepo.create(new NewWorkflow(ws.workspace().id(), "Deal Router", graph, alice.id()));
       CreatedWebhookEndpoint endpoint =
           webhookService.createOrRotate(alice.id(), ws.workspace().id(), wf.id(), "hook1");
+      wfRepo.publish(ws.workspace().id(), wf.id(), wf.revision(), null, alice.id(), g -> List.of());
 
       // 1. High-value run (amount=250) with worker A crashing mid-HTTP request
       StartedRun highRun =

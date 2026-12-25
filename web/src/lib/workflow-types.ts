@@ -84,10 +84,31 @@ export interface ExpressionFieldsResponse {
 
 export type ExpressionPreviewItem = { ok: true; value: unknown } | { ok: false; message: string };
 
+export interface PublishedByResponse {
+  id: string;
+  displayName: string;
+}
+
+export interface PublishedWorkflowInfo {
+  versionNumber: number;
+  publishedAt: string;
+  publishedBy: PublishedByResponse;
+  hasUnpublishedChanges: boolean;
+  webhookNodeIds?: string[];
+}
+
+export interface PublishWorkflowResponse {
+  versionNumber: number;
+  message: string | null;
+  publishedAt: string;
+  publishedBy: PublishedByResponse;
+}
+
 export interface WorkflowSummaryResponse {
   id: string;
   name: string;
   updatedAt: string;
+  publishedVersionNumber?: number | null;
 }
 
 export interface WorkflowListResponse {
@@ -103,6 +124,7 @@ export interface WorkflowResponse {
   errors: GraphErrorResponse[];
   createdAt: string;
   updatedAt: string;
+  published?: PublishedWorkflowInfo | null;
 }
 
 export interface SaveWorkflowDraftInput {

@@ -42,6 +42,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 
 class NodeParameterValidatorTest {
@@ -166,6 +167,17 @@ class NodeParameterValidatorTest {
             stored[0] = new Workflow(id, wsId, name, graph, expectedRevision + 1, userId, now, now);
             return new SaveWorkflowResult.Saved(stored[0]);
           }
+
+          @Override
+          public PublishWorkflowResult publish(
+              WorkspaceId wsId,
+              WorkflowId id,
+              long expectedRevision,
+              String message,
+              UserId publishedBy,
+              Function<WorkflowGraph, List<GraphError>> validator) {
+            throw new UnsupportedOperationException();
+          }
         };
 
     RunRepository unusedRunRepo =
@@ -189,6 +201,18 @@ class NodeParameterValidatorTest {
               Map<String, Object> payload,
               UserId triggeredBy) {
             throw new AssertionError("startWebhookRun must not be called");
+          }
+
+          @Override
+          public StartedRun startLiveWebhookRun(
+              WorkspaceId wsId,
+              WorkflowId wfId,
+              UUID workflowVersionId,
+              WorkflowGraph graph,
+              NodeId triggerNodeId,
+              Map<String, Object> payload,
+              UserId triggeredBy) {
+            throw new AssertionError("startLiveWebhookRun must not be called");
           }
 
           @Override
@@ -262,7 +286,13 @@ class NodeParameterValidatorTest {
           @Override
           public Optional<WebhookTarget> findByTokenHash(TokenHash tokenHash) {
             return Optional.of(
-                new WebhookTarget(workspaceId, workflowId, new NodeId("w1"), userId));
+                new WebhookTarget(
+                    workspaceId,
+                    workflowId,
+                    new NodeId("w1"),
+                    userId,
+                    UUID.randomUUID(),
+                    stored[0].graph()));
           }
         };
     WebhookService webhookService =

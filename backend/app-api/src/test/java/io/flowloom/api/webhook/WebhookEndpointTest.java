@@ -42,7 +42,7 @@ class WebhookEndpointTest {
   @BeforeEach
   void setUp() {
     jdbcTemplate.execute(
-        "TRUNCATE TABLE outbox_events, webhook_endpoints, jobs, node_executions, workflow_runs, workflows, invitations, refresh_tokens, members, workspaces, users");
+        "TRUNCATE TABLE outbox_events, webhook_endpoints, jobs, node_executions, workflow_runs, workflow_versions, workflows, invitations, refresh_tokens, members, workspaces, users");
     client = RestTestClient.bindToServer().baseUrl("http://localhost:" + port).build();
   }
 
@@ -171,6 +171,30 @@ class WebhookEndpointTest {
         .expectStatus()
         .isNotFound();
 
+    // Calling before publishing -> 409 workflow_not_published
+    client
+        .post()
+        .uri(rotated.url())
+        .contentType(MediaType.APPLICATION_JSON)
+        .body("{\"amount\":10}")
+        .exchange()
+        .expectStatus()
+        .isEqualTo(409)
+        .expectBody()
+        .jsonPath("$.code")
+        .isEqualTo("workflow_not_published");
+
+    // Publish draft (revision 2) so live webhook runs version 1
+    client
+        .post()
+        .uri("/api/v1/workspaces/" + wsId + "/workflows/" + wfId + "/publish")
+        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerToken)
+        .contentType(MediaType.APPLICATION_JSON)
+        .body("{\"revision\":2,\"message\":\"Initial live release\"}")
+        .exchange()
+        .expectStatus()
+        .isCreated();
+
     // Public hook happy path (no JWT; Authorization header MUST NOT be stored!)
     WebhookTriggerResponse triggered =
         client
@@ -223,7 +247,7 @@ class WebhookEndpointTest {
         .expectStatus()
         .isEqualTo(413);
 
-    // Invalid draft -> 422 workflow_invalid
+    // Breaking the draft does NOT affect the live published version -> still 202
     saveDraft(
         ownerToken,
         wsId,
@@ -240,10 +264,7 @@ class WebhookEndpointTest {
         .body("{\"amount\":10}")
         .exchange()
         .expectStatus()
-        .isEqualTo(422)
-        .expectBody()
-        .jsonPath("$.code")
-        .isEqualTo("workflow_invalid");
+        .isAccepted();
 
     // Delete webhook -> 204, then token returns 404
     client

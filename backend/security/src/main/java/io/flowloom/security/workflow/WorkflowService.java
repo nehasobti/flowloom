@@ -4,6 +4,7 @@ import io.flowloom.engine.graph.GraphValidator;
 import io.flowloom.engine.graph.WorkflowGraph;
 import io.flowloom.security.identity.FieldViolation;
 import io.flowloom.security.identity.UserId;
+import io.flowloom.security.run.RunInvalidWorkflowException;
 import io.flowloom.security.workspace.Membership;
 import io.flowloom.security.workspace.Permission;
 import io.flowloom.security.workspace.WorkspaceId;
@@ -16,6 +17,7 @@ import java.util.Objects;
 public final class WorkflowService {
 
   public static final int MAX_NAME_CODE_POINTS = 100;
+  public static final int MAX_PUBLISH_MESSAGE_CODE_POINTS = 500;
 
   private final WorkspaceRepository workspaceRepository;
   private final WorkflowRepository workflowRepository;
@@ -93,6 +95,40 @@ public final class WorkflowService {
     };
   }
 
+  public PublishedWorkflowVersion publish(
+      UserId userId,
+      WorkspaceId workspaceId,
+      WorkflowId workflowId,
+      long expectedRevision,
+      String rawMessage) {
+    Objects.requireNonNull(userId, "userId must not be null");
+    Objects.requireNonNull(workspaceId, "workspaceId must not be null");
+    Objects.requireNonNull(workflowId, "workflowId must not be null");
+
+    requirePermission(userId, workspaceId, Permission.WORKFLOW_EDIT);
+    String message = validatePublishMessage(rawMessage);
+
+    PublishWorkflowResult result =
+        workflowRepository.publish(
+            workspaceId,
+            workflowId,
+            expectedRevision,
+            message,
+            userId,
+            graph -> WorkflowValidation.validate(graphValidator, graph));
+
+    return switch (result) {
+      case PublishWorkflowResult.Published(PublishedWorkflowVersion version) -> version;
+      case PublishWorkflowResult.NotFound() -> throw new WorkflowNotFoundException();
+      case PublishWorkflowResult.StaleRevision(long currentRevision) ->
+          throw new WorkflowRevisionConflictException(currentRevision);
+      case PublishWorkflowResult.NothingToPublish() ->
+          throw new WorkflowNothingToPublishException();
+      case PublishWorkflowResult.InvalidWorkflow(var errors) ->
+          throw new RunInvalidWorkflowException(errors);
+    };
+  }
+
   private void requirePermission(UserId userId, WorkspaceId workspaceId, Permission permission) {
     Membership membership =
         workspaceRepository
@@ -113,6 +149,34 @@ public final class WorkflowService {
       throw invalidName();
     }
     return trimmed;
+  }
+
+  private static String validatePublishMessage(String rawMessage) {
+    if (rawMessage == null) {
+      return null;
+    }
+    String trimmed = rawMessage.trim();
+    if (trimmed.isEmpty()) {
+      return null;
+    }
+    int codePoints = trimmed.codePointCount(0, trimmed.length());
+    if (codePoints > MAX_PUBLISH_MESSAGE_CODE_POINTS || containsDisallowedPublishControl(trimmed)) {
+      throw new WorkflowValidationException(
+          List.of(
+              new FieldViolation(
+                  "message",
+                  "invalid_message",
+                  "Publish message must be at most "
+                      + MAX_PUBLISH_MESSAGE_CODE_POINTS
+                      + " characters and contain no control characters")));
+    }
+    return trimmed;
+  }
+
+  private static boolean containsDisallowedPublishControl(String value) {
+    return value
+        .codePoints()
+        .anyMatch(cp -> Character.isISOControl(cp) && cp != '\n' && cp != '\r');
   }
 
   private static boolean containsIsoControl(String value) {

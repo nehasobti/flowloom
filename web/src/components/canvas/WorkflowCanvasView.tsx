@@ -36,8 +36,13 @@ import {
   startRunAction,
   startStepTestAction,
 } from "@/app/w/run-actions";
-import { listExpressionFunctionsAction, saveWorkflowDraftAction } from "@/app/w/workflow-actions";
+import {
+  listExpressionFunctionsAction,
+  publishWorkflowAction,
+  saveWorkflowDraftAction,
+} from "@/app/w/workflow-actions";
 import { Button } from "@/components/Button";
+import { isElementFocusable } from "@/lib/focus-trap";
 import { canConnect, isValidGraphConnection } from "@/lib/canvas/connection-rules";
 import {
   buildEditorActions,
@@ -93,6 +98,7 @@ import {
 import type {
   ExpressionFunctionInfo,
   GraphErrorResponse,
+  PublishedWorkflowInfo,
   WorkflowGraph,
   WorkflowNodePosition,
   WorkflowNodeType,
@@ -102,6 +108,7 @@ import { AddStepPanel, NODE_DRAG_MIME } from "./AddStepPanel";
 import { CanvasEditorContext } from "./CanvasEditorContext";
 import { CanvasTopBar } from "./CanvasTopBar";
 import { CommandPalette } from "./CommandPalette";
+import { PublishDialog, type PublishDialogSubmitResult } from "./PublishDialog";
 import { RunResultsPanel } from "./RunResultsPanel";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import { StepSettingsPanel } from "./StepSettingsPanel";
@@ -394,6 +401,19 @@ function getClientIsMac(): boolean {
   return /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
 }
 
+function canonicalizeJson(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalizeJson(item)).join(",")}]`;
+  }
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalizeJson(v)}`).join(",")}}`;
+}
+
 export function isEditableFocusTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
     return false;
@@ -437,6 +457,15 @@ export function WorkflowCanvasView({
   const draftGraphRef = useRef<WorkflowGraph>(workflow.graph);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [draftErrors, setDraftErrors] = useState<GraphErrorResponse[]>(workflow.errors);
+  const [publishedInfo, setPublishedInfo] = useState<PublishedWorkflowInfo | null>(
+    workflow.published ?? null,
+  );
+  const [publishedGraphCanonical, setPublishedGraphCanonical] = useState<string | null>(() =>
+    workflow.published && !workflow.published.hasUnpublishedChanges
+      ? canonicalizeJson(workflow.graph)
+      : null,
+  );
+  const [publishDialogOpen, setPublishDialogOpen] = useState(false);
 
   const [runs, setRuns] = useState<RunSummaryResponse[]>(initialRuns);
   const [activeRunId, setActiveRunId] = useState<string | null>(initialRunId);
@@ -530,6 +559,12 @@ export function WorkflowCanvasView({
 
   const handleDraftSaved = useCallback((saved: WorkflowResponse) => {
     setDraftErrors(saved.errors);
+    if (saved.published !== undefined) {
+      setPublishedInfo(saved.published);
+      if (saved.published && !saved.published.hasUnpublishedChanges) {
+        setPublishedGraphCanonical(canonicalizeJson(saved.graph));
+      }
+    }
   }, []);
 
   const inRunView = activeRunId !== null;
@@ -538,6 +573,8 @@ export function WorkflowCanvasView({
   const {
     status: autosaveStatus,
     revision,
+    getRevision,
+    getStatus: getAutosaveStatus,
     markChanged,
     flush: flushAutosave,
     retry: retryAutosave,
@@ -623,7 +660,30 @@ export function WorkflowCanvasView({
     () => !checkHasManualTrigger(draftGraph) && checkHasWebhookTrigger(draftGraph),
     [draftGraph],
   );
+  const hasAnyWebhookTrigger = useMemo(
+    () => draftGraph.nodes.some((node) => Boolean(NODE_TYPE_META[node.type].isWebhook)),
+    [draftGraph.nodes],
+  );
   const triggerPresent = useMemo(() => hasTriggerNode(draftGraph), [draftGraph]);
+
+  const effectivePublishedInfo = useMemo<PublishedWorkflowInfo | null>(() => {
+    if (!publishedInfo) {
+      return null;
+    }
+    const hasUnpublishedChanges =
+      publishedGraphCanonical !== null
+        ? canonicalizeJson(draftGraph) !== publishedGraphCanonical
+        : publishedInfo.hasUnpublishedChanges ||
+          autosaveStatus === "dirty" ||
+          autosaveStatus === "saving";
+    if (hasUnpublishedChanges === publishedInfo.hasUnpublishedChanges) {
+      return publishedInfo;
+    }
+    return {
+      ...publishedInfo,
+      hasUnpublishedChanges,
+    };
+  }, [autosaveStatus, draftGraph, publishedGraphCanonical, publishedInfo]);
 
   const refreshRunsList = useCallback(async () => {
     const result = await listRunsAction(workspaceId, workflow.id);
@@ -1046,14 +1106,14 @@ export function WorkflowCanvasView({
     cancelPendingFocusRestore();
     const prev = previousFocusRef.current;
     previousFocusRef.current = null;
-    if (prev && prev.isConnected) {
-      restoreFocusRafRef.current = requestAnimationFrame(() => {
-        restoreFocusRafRef.current = null;
-        if (prev.isConnected) {
-          prev.focus();
-        }
-      });
-    }
+    restoreFocusRafRef.current = requestAnimationFrame(() => {
+      restoreFocusRafRef.current = null;
+      if (isElementFocusable(prev)) {
+        prev.focus();
+      } else {
+        containerRef.current?.focus();
+      }
+    });
   }, [cancelPendingFocusRestore]);
 
   const openCommandPalette = useCallback(() => {
@@ -1184,6 +1244,86 @@ export function WorkflowCanvasView({
     visibleDraftErrors.length + settingsProblemsList.length === 0 &&
     runnableTriggerPresent;
 
+  const publishProblemCount = visibleDraftErrors.length + settingsProblemsList.length;
+  const publishDisabledReason =
+    autosaveStatus === "conflict"
+      ? "Edited elsewhere – Reload"
+      : publishProblemCount > 0
+        ? `Fix ${publishProblemCount} ${publishProblemCount === 1 ? "problem" : "problems"} first`
+        : !triggerPresent
+          ? "Add a trigger first"
+          : effectivePublishedInfo !== null && !effectivePublishedInfo.hasUnpublishedChanges
+            ? "No changes to publish"
+            : null;
+
+  const canPublish = canRun && !inRunView && publishDisabledReason === null;
+
+  const handleOpenPublishDialog = useCallback(() => {
+    cancelPendingFocusRestore();
+    capturePreviousFocus();
+    setPublishDialogOpen(true);
+  }, [cancelPendingFocusRestore, capturePreviousFocus]);
+
+  const handleOpenPublishFromPalette = useCallback(() => {
+    cancelPendingFocusRestore();
+    setPublishDialogOpen(true);
+  }, [cancelPendingFocusRestore]);
+
+  const handlePublishWorkflow = useCallback(
+    async (message: string | null): Promise<PublishDialogSubmitResult> => {
+      const flushed = await flushAutosave();
+      if (!flushed) {
+        const isConflict = getAutosaveStatus() === "conflict";
+        return {
+          ok: false,
+          code: isConflict ? "revision_conflict" : "unavailable",
+          message: isConflict
+            ? "Edited elsewhere – Reload"
+            : "Couldn't save your latest changes. Retry saving before publishing.",
+        };
+      }
+      const currentRevision = getRevision();
+      const result = await publishWorkflowAction(
+        workspaceSlug,
+        workflow.id,
+        currentRevision,
+        message,
+      );
+      if (!result.ok) {
+        if (result.kind === "unauthorized") {
+          handleUnauthorized();
+          return { ok: false, code: "unauthorized", message: "Please sign in again." };
+        }
+        return { ok: false, code: result.code, message: result.message };
+      }
+
+      const publishedGraph = draftGraphRef.current;
+      const webhookNodeIds = publishedGraph.nodes
+        .filter((node) => Boolean(NODE_TYPE_META[node.type].isWebhook))
+        .map((node) => node.id);
+
+      setPublishedInfo({
+        versionNumber: result.published.versionNumber,
+        publishedAt: result.published.publishedAt,
+        publishedBy: result.published.publishedBy,
+        hasUnpublishedChanges: false,
+        webhookNodeIds,
+      });
+      setPublishedGraphCanonical(canonicalizeJson(publishedGraph));
+      showCanvasNotice(`Version ${result.published.versionNumber} is live`);
+      return { ok: true };
+    },
+    [
+      flushAutosave,
+      getAutosaveStatus,
+      getRevision,
+      handleUnauthorized,
+      showCanvasNotice,
+      workflow.id,
+      workspaceSlug,
+    ],
+  );
+
   const handleFitView = useCallback(() => {
     bridgeRef.current?.fitToScreen();
   }, []);
@@ -1222,6 +1362,8 @@ export function WorkflowCanvasView({
       inRunView,
       hasTrigger: triggerPresent,
       canStartRun,
+      canPublish,
+      publishDisabledReason,
       canUndo,
       canRedo,
       selectedNodeIds,
@@ -1237,6 +1379,7 @@ export function WorkflowCanvasView({
       onDuplicateNode: handleDuplicateNode,
       onDeleteSelection: handleDeleteSelection,
       onOpenRunPopover: handleOpenRunPopover,
+      onOpenPublishDialog: handleOpenPublishFromPalette,
       onFitView: handleFitView,
       onZoomIn: handleZoomIn,
       onZoomOut: handleZoomOut,
@@ -1248,6 +1391,8 @@ export function WorkflowCanvasView({
     }),
     [
       canDuplicateSelected,
+      canPublish,
+      publishDisabledReason,
       canRedo,
       canRun,
       canStartRun,
@@ -1260,6 +1405,7 @@ export function WorkflowCanvasView({
       handleNavigateMembers,
       handleNavigateWorkflows,
       handleOpenAddStep,
+      handleOpenPublishFromPalette,
       handleOpenRunPopover,
       handleOpenStep,
       handleRedo,
@@ -1528,6 +1674,7 @@ export function WorkflowCanvasView({
         workflowId={workflow.id}
         workflowName={draftName}
         revision={revision}
+        publishedInfo={effectivePublishedInfo}
         errors={visibleDraftErrors}
         nodeNames={nodeNames}
         settingsProblems={settingsProblemsList}
@@ -1539,6 +1686,7 @@ export function WorkflowCanvasView({
         canRun={canRun}
         hasTrigger={runnableTriggerPresent}
         isWebhookTrigger={isWebhookOnlyTrigger}
+        onOpenPublishDialog={handleOpenPublishDialog}
         runs={runs}
         activeRunId={activeRunId}
         activeRun={activeRun}
@@ -1762,6 +1910,7 @@ export function WorkflowCanvasView({
             workspaceSlug={workspaceSlug}
             workflowId={workflow.id}
             graph={draftGraph}
+            publishedInfo={effectivePublishedInfo}
             expressionFunctions={expressionFunctions}
             sampleRunId={effectiveSampleRun?.id ?? null}
             hasSampleRunForNode={Boolean(sampleLastAttempts?.has(singleSelectedNode.id))}
@@ -1820,6 +1969,14 @@ export function WorkflowCanvasView({
         actions={editorActions}
         isMac={isMac}
         onClose={closeShortcutsDialog}
+      />
+
+      <PublishDialog
+        open={publishDialogOpen}
+        hasWebhookTrigger={hasAnyWebhookTrigger}
+        onClose={() => setPublishDialogOpen(false)}
+        onPublish={handlePublishWorkflow}
+        onRestoreFocus={restorePreviousFocus}
       />
     </div>
   );

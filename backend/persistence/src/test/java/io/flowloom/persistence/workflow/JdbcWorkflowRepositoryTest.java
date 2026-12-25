@@ -41,6 +41,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.postgresql.ds.PGSimpleDataSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -75,16 +76,17 @@ class JdbcWorkflowRepositoryTest {
     dataSource.setPassword(postgres.getPassword());
 
     jdbcClient = JdbcClient.create(dataSource);
+    DataSourceTransactionManager txManager = new DataSourceTransactionManager(dataSource);
     userRepository = new JdbcUserRepository(jdbcClient);
     workspaceRepository = new JdbcWorkspaceRepository(jdbcClient);
-    workflowRepository = new JdbcWorkflowRepository(jdbcClient, new WorkflowGraphJson());
+    workflowRepository = new JdbcWorkflowRepository(jdbcClient, txManager, new WorkflowGraphJson());
   }
 
   @BeforeEach
   void reset() {
     jdbcClient
         .sql(
-            "TRUNCATE TABLE outbox_events, webhook_endpoints, jobs, node_executions, workflow_runs, workflows, invitations, refresh_tokens, members, workspaces, users")
+            "TRUNCATE TABLE outbox_events, webhook_endpoints, jobs, node_executions, workflow_runs, workflow_versions, workflows, invitations, refresh_tokens, members, workspaces, users")
         .update();
     alice =
         userRepository.create(

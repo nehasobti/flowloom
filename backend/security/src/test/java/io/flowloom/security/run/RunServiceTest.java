@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.flowloom.engine.graph.Edge;
+import io.flowloom.engine.graph.GraphError;
 import io.flowloom.engine.graph.GraphErrorCode;
 import io.flowloom.engine.graph.GraphValidator;
 import io.flowloom.engine.graph.Node;
@@ -15,6 +16,7 @@ import io.flowloom.engine.graph.WorkflowGraph;
 import io.flowloom.engine.run.RunStatus;
 import io.flowloom.security.identity.UserId;
 import io.flowloom.security.workflow.NewWorkflow;
+import io.flowloom.security.workflow.PublishWorkflowResult;
 import io.flowloom.security.workflow.SaveWorkflowResult;
 import io.flowloom.security.workflow.Workflow;
 import io.flowloom.security.workflow.WorkflowId;
@@ -32,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 
 class RunServiceTest {
@@ -162,6 +165,17 @@ class RunServiceTest {
               long expectedRevision) {
             throw new UnsupportedOperationException();
           }
+
+          @Override
+          public PublishWorkflowResult publish(
+              WorkspaceId workspaceId,
+              WorkflowId workflowId,
+              long expectedRevision,
+              String message,
+              UserId publishedBy,
+              Function<WorkflowGraph, List<GraphError>> validator) {
+            throw new UnsupportedOperationException();
+          }
         };
 
     return new RunService(wsRepo, wfRepo, runRepo, new GraphValidator());
@@ -193,6 +207,21 @@ class RunServiceTest {
         Map<String, Object> triggerPayload,
         UserId createdBy) {
       this.lastMethod = "webhook";
+      this.lastWebhookNodeId = triggerNodeId;
+      this.lastPayload = triggerPayload;
+      return new StartedRun(new RunId(UUID.randomUUID()), RunStatus.QUEUED);
+    }
+
+    @Override
+    public StartedRun startLiveWebhookRun(
+        WorkspaceId workspaceId,
+        WorkflowId workflowId,
+        UUID workflowVersionId,
+        WorkflowGraph graph,
+        NodeId triggerNodeId,
+        Map<String, Object> triggerPayload,
+        UserId createdBy) {
+      this.lastMethod = "live_webhook";
       this.lastWebhookNodeId = triggerNodeId;
       this.lastPayload = triggerPayload;
       return new StartedRun(new RunId(UUID.randomUUID()), RunStatus.QUEUED);

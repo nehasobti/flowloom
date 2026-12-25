@@ -13,4 +13,5 @@ public record WorkflowResponse(
     ObjectNode graph,
     List<GraphErrorResponse> errors,
     Instant createdAt,
-    Instant updatedAt) {}
+    Instant updatedAt,
+    PublishedWorkflowInfoResponse published) {}

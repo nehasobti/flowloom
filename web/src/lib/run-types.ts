@@ -21,6 +21,7 @@ export interface RunSummaryResponse {
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
+  versionNumber?: number | null;
 }
 
 export interface RunListResponse {
@@ -52,6 +53,7 @@ export interface RunDetailResponse {
   finishedAt: string | null;
   error: RunErrorDetail | null;
   nodes: NodeExecutionResponse[];
+  versionNumber?: number | null;
 }
 
 export const MAX_RUN_PAYLOAD_BYTES = 256 * 1024;

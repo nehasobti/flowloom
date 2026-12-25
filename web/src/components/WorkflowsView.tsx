@@ -65,7 +65,20 @@ export function WorkflowsView({
                 href={`/w/${encodeURIComponent(workspaceSlug)}/workflows/${workflow.id}`}
                 className={styles.rowLink}
               >
-                <span className={styles.rowName}>{workflow.name}</span>
+                <span className={styles.rowMain}>
+                  <span className={styles.rowName}>{workflow.name}</span>
+                  <span
+                    className={
+                      workflow.publishedVersionNumber != null
+                        ? styles.rowPublishedLive
+                        : styles.rowNotPublished
+                    }
+                  >
+                    {workflow.publishedVersionNumber != null
+                      ? `Version ${workflow.publishedVersionNumber} live`
+                      : "Not published"}
+                  </span>
+                </span>
                 <time
                   dateTime={workflow.updatedAt}
                   title={workflow.updatedAt}

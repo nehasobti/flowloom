@@ -37,6 +37,8 @@ export interface EditorActionContext {
   readonly inRunView: boolean;
   readonly hasTrigger: boolean;
   readonly canStartRun: boolean;
+  readonly canPublish?: boolean;
+  readonly publishDisabledReason?: string | null;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
   readonly selectedNodeIds: readonly string[];
@@ -53,6 +55,7 @@ export interface EditorActionContext {
   readonly onDuplicateNode: (nodeId: string) => void;
   readonly onDeleteSelection: () => void;
   readonly onOpenRunPopover: () => void;
+  readonly onOpenPublishDialog?: () => void;
   readonly onFitView: () => void;
   readonly onZoomIn: () => void;
   readonly onZoomOut: () => void;
@@ -70,6 +73,7 @@ export interface EditorAction {
   readonly shortcut?: EditorShortcut;
   readonly managesFocus?: boolean;
   enabled(ctx: EditorActionContext): boolean;
+  disabledReason?(ctx: EditorActionContext): string | null;
   run(ctx: EditorActionContext): void;
 }
 
@@ -205,6 +209,15 @@ export function buildEditorActions(ctx: EditorActionBuildInput): EditorAction[] 
         },
         enabled: (c) => c.canStartRun,
         run: (c) => c.onOpenRunPopover(),
+      },
+      {
+        id: "publish-workflow",
+        title: "Publish",
+        group: "Run",
+        managesFocus: true,
+        enabled: (c) => Boolean(c.canPublish),
+        disabledReason: (c) => (c.canPublish ? null : (c.publishDisabledReason ?? null)),
+        run: (c) => c.onOpenPublishDialog?.(),
       },
     );
   }

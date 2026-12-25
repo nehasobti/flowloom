@@ -11,7 +11,8 @@ describe("CanvasTopBar", () => {
     );
 
     expect(screen.getByRole("heading", { name: "Lead routing" })).toBeTruthy();
-    expect(screen.getByText("v2")).toBeTruthy();
+    expect(screen.getByText("Not published")).toBeTruthy();
+    expect(screen.queryByText("v2")).toBeNull();
     expect(screen.getByRole("status").textContent).toBe("Ready");
     expect(screen.getByRole("link", { name: /Workflows/ }).getAttribute("href")).toBe("/w/acme");
   });
@@ -182,5 +183,151 @@ describe("CanvasTopBar", () => {
     );
     expect((screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Redo" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("shows publish badge states for editors and viewers and hides Publish button for viewers and run view", () => {
+    const publishedLive = {
+      versionNumber: 3,
+      publishedAt: "2026-12-25T10:00:00Z",
+      publishedBy: { id: "u1", displayName: "Alice" },
+      hasUnpublishedChanges: false,
+    };
+    const publishedDirty = {
+      ...publishedLive,
+      hasUnpublishedChanges: true,
+    };
+
+    const { rerender } = render(
+      <CanvasTopBar
+        workspaceSlug="acme"
+        workflowName="Flow"
+        revision={7}
+        publishedInfo={null}
+        errors={[]}
+        canRun={false}
+      />,
+    );
+    expect(screen.getByText("Not published")).toBeTruthy();
+    expect(screen.queryByText("v7")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+
+    rerender(
+      <CanvasTopBar
+        workspaceSlug="acme"
+        workflowName="Flow"
+        revision={7}
+        publishedInfo={publishedLive}
+        errors={[]}
+        canRun={false}
+      />,
+    );
+    expect(screen.getByText("Version 3 live")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+
+    rerender(
+      <CanvasTopBar
+        workspaceSlug="acme"
+        workflowName="Flow"
+        revision={7}
+        publishedInfo={publishedDirty}
+        errors={[]}
+        canRun={true}
+        activeRunId="run-1"
+      />,
+    );
+    const changedBadge = screen.getByTitle("Version 3 live · Unpublished changes");
+    expect(changedBadge.textContent).toBe("Version 3 live · Unpublished changes");
+    expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+  });
+
+  it("disables Publish button with tooltip and aria-description for every disabled reason", () => {
+    const onOpenPublish = vi.fn();
+    const publishedLive = {
+      versionNumber: 1,
+      publishedAt: "2026-12-25T10:00:00Z",
+      publishedBy: { id: "u1", displayName: "Alice" },
+      hasUnpublishedChanges: false,
+    };
+
+    const { rerender } = render(
+      <CanvasTopBar
+        workspaceSlug="acme"
+        workflowName="Flow"
+        publishedInfo={null}
+        errors={[{ code: "CYCLE", nodeId: null, message: "Cycle" }]}
+        canRun={true}
+        hasTrigger={true}
+        onOpenPublishDialog={onOpenPublish}
+      />,
+    );
+    let btn = screen.getByRole("button", { name: "Publish" }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    expect(btn.getAttribute("aria-description")).toBe("Fix 1 problem first");
+    expect(btn.parentElement?.getAttribute("title")).toBe("Fix 1 problem first");
+
+    rerender(
+      <CanvasTopBar
+        workspaceSlug="acme"
+        workflowName="Flow"
+        publishedInfo={null}
+        errors={[]}
+        canRun={true}
+        hasTrigger={false}
+        onOpenPublishDialog={onOpenPublish}
+      />,
+    );
+    btn = screen.getByRole("button", { name: "Publish" }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    expect(btn.getAttribute("aria-description")).toBe("Add a trigger first");
+    expect(btn.parentElement?.getAttribute("title")).toBe("Add a trigger first");
+
+    rerender(
+      <CanvasTopBar
+        workspaceSlug="acme"
+        workflowName="Flow"
+        publishedInfo={publishedLive}
+        errors={[]}
+        canRun={true}
+        hasTrigger={true}
+        onOpenPublishDialog={onOpenPublish}
+      />,
+    );
+    btn = screen.getByRole("button", { name: "Publish" }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    expect(btn.getAttribute("aria-description")).toBe("No changes to publish");
+    expect(btn.parentElement?.getAttribute("title")).toBe("No changes to publish");
+
+    rerender(
+      <CanvasTopBar
+        workspaceSlug="acme"
+        workflowName="Flow"
+        publishedInfo={null}
+        errors={[]}
+        canRun={true}
+        hasTrigger={true}
+        autosaveStatus="conflict"
+        onOpenPublishDialog={onOpenPublish}
+      />,
+    );
+    btn = screen.getByRole("button", { name: "Publish" }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    expect(btn.getAttribute("aria-description")).toBe("Edited elsewhere – Reload");
+
+    rerender(
+      <CanvasTopBar
+        workspaceSlug="acme"
+        workflowName="Flow"
+        publishedInfo={{ ...publishedLive, hasUnpublishedChanges: true }}
+        errors={[]}
+        canRun={true}
+        hasTrigger={true}
+        onOpenPublishDialog={onOpenPublish}
+      />,
+    );
+    btn = screen.getByRole("button", { name: "Publish" }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(false);
+    expect(btn.getAttribute("aria-description")).toBeNull();
+    fireEvent.click(btn);
+    expect(onOpenPublish).toHaveBeenCalledTimes(1);
   });
 });

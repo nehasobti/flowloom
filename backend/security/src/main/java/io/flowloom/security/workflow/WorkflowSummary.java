@@ -3,7 +3,12 @@ package io.flowloom.security.workflow;
 import java.time.Instant;
 import java.util.Objects;
 
-public record WorkflowSummary(WorkflowId id, String name, Instant updatedAt) {
+public record WorkflowSummary(
+    WorkflowId id, String name, Instant updatedAt, Integer publishedVersionNumber) {
+
+  public WorkflowSummary(WorkflowId id, String name, Instant updatedAt) {
+    this(id, name, updatedAt, null);
+  }
 
   public WorkflowSummary {
     Objects.requireNonNull(id, "id must not be null");

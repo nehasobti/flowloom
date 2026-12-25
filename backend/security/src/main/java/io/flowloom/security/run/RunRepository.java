@@ -8,6 +8,7 @@ import io.flowloom.security.workspace.WorkspaceId;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 public interface RunRepository {
 
@@ -21,6 +22,15 @@ public interface RunRepository {
   StartedRun startWebhookRun(
       WorkspaceId workspaceId,
       WorkflowId workflowId,
+      WorkflowGraph graph,
+      NodeId triggerNodeId,
+      Map<String, Object> triggerPayload,
+      UserId createdBy);
+
+  StartedRun startLiveWebhookRun(
+      WorkspaceId workspaceId,
+      WorkflowId workflowId,
+      UUID workflowVersionId,
       WorkflowGraph graph,
       NodeId triggerNodeId,
       Map<String, Object> triggerPayload,

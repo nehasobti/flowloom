@@ -77,6 +77,8 @@ Step settings Data panel, custom-MIME drag/click field insertion, `"Load last ru
 
 Expression editor static field shapes (`POST .../expressions/fields`), structured function `params`, signature help line, JSON-string-aware suggestions, and the shared larger editor dialog are documented in [ADR 0035](docs/adr/0035-expression-editor.md).
 
+Workflow publishing (`workflow_versions`, `POST .../publish`, live webhook execution from published versions, and editor publish status/dialog) is documented in [ADR 0037](docs/adr/0037-publish.md).
+
 ## Design choices (one line each)
 
 - Hexagonal modules (`engine-core`, `expression`, `node-sdk` free of Spring, database and HTTP code), enforced by `HexagonalArchitectureTest`, to keep the engine testable and replaceable. ADR 0001.
@@ -100,6 +102,7 @@ Expression editor static field shapes (`POST .../expressions/fields`), structure
 - The step settings panel includes a collapsible Data panel (≤45% height, `localStorage` state, `Fields`/`Table`/`JSON` views, `"Load last run"` into `effectiveSampleRun`) that inserts field expressions via click or custom-MIME (`application/x-flowloom-data-field`, never `text/plain`) drag-and-drop decided strictly by field kind/format, and hidden fields with problems offer an undoable `"Remove <label>"` button. ADR 0034.
 - Expression suggestions combine static draft shapes from `POST .../expressions/fields` (backed by `StepOutputTypes.forGraph`) with loaded run data, decode/escape JSON body strings via `data-insert.ts`, display a live function parameter help line powered by `params` on `GET /api/v1/expressions/functions`, and open a shared larger editor dialog (`ExpressionEditorDialog`) beside every expression-accepting setting. ADR 0035.
 - Single-step testing (`POST /api/v1/workspaces/{ws}/workflows/{wf}/steps/{nodeId}/test`) runs through the existing PostgreSQL job queue and worker with `trigger_type = 'step_test'`, `max_attempts = 1`, optional read-only `source_run_id` for upstream `$node`/`$trigger` context, no downstream planning (`RunPlanner.nextNodes`), and exclusion from run lists; the editor shares `JsonInputPopover` with `TestDataPopover`, polls via `useRunPolling`, and keeps per-step results in page memory inside `DataPanel`. ADR 0036.
+- Workflow publishing (`V8__workflow_versions.sql`, `POST /api/v1/workspaces/{ws}/workflows/{wf}/publish`) saves immutable snapshots enforced by a PostgreSQL `BEFORE UPDATE` trigger and same-workflow composite FKs, computes `hasUnpublishedChanges` via PostgreSQL `jsonb` graph comparison, switches live `POST /api/v1/hooks/{token}` calls to run only the published version (`409 workflow_not_published` if unpublished or missing the webhook step), and replaces the editor's draft revision badge with live publish status and a `PublishDialog` that flushes pending autosave first. ADR 0037.
 
 ### Decisions that deserve an ADR but have none yet
 

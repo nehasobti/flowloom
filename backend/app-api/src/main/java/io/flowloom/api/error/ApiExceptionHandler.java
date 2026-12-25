@@ -18,8 +18,10 @@ import io.flowloom.security.session.InvalidRefreshTokenException;
 import io.flowloom.security.webhook.InvalidWebhookNodeException;
 import io.flowloom.security.webhook.WebhookNotFoundException;
 import io.flowloom.security.webhook.WebhookWorkflowInvalidException;
+import io.flowloom.security.webhook.WebhookWorkflowNotPublishedException;
 import io.flowloom.security.workflow.WorkflowForbiddenException;
 import io.flowloom.security.workflow.WorkflowNotFoundException;
+import io.flowloom.security.workflow.WorkflowNothingToPublishException;
 import io.flowloom.security.workflow.WorkflowRevisionConflictException;
 import io.flowloom.security.workflow.WorkflowValidationException;
 import io.flowloom.security.workspace.AlreadyMemberException;
@@ -182,6 +184,22 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     problem.setTitle("Revision conflict");
     problem.setProperty("code", "revision_conflict");
     problem.setProperty("currentRevision", ex.currentRevision());
+    return problem;
+  }
+
+  @ExceptionHandler(WorkflowNothingToPublishException.class)
+  public ProblemDetail handleWorkflowNothingToPublish(WorkflowNothingToPublishException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.CONFLICT);
+    problem.setTitle("Nothing to publish");
+    problem.setProperty("code", "nothing_to_publish");
+    return problem;
+  }
+
+  @ExceptionHandler(WebhookWorkflowNotPublishedException.class)
+  public ProblemDetail handleWebhookWorkflowNotPublished(WebhookWorkflowNotPublishedException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.CONFLICT);
+    problem.setTitle(ex.getMessage());
+    problem.setProperty("code", "workflow_not_published");
     return problem;
   }
 

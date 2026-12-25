@@ -2,13 +2,18 @@ package io.flowloom.api.workflow;
 
 import io.flowloom.api.security.AuthenticatedUser;
 import io.flowloom.engine.graph.GraphError;
+import io.flowloom.engine.graph.NodeId;
 import io.flowloom.persistence.workflow.WorkflowGraphJson;
+import io.flowloom.security.identity.FieldViolation;
 import io.flowloom.security.identity.UserId;
+import io.flowloom.security.workflow.PublishedInfo;
+import io.flowloom.security.workflow.PublishedWorkflowVersion;
 import io.flowloom.security.workflow.Workflow;
 import io.flowloom.security.workflow.WorkflowId;
 import io.flowloom.security.workflow.WorkflowNotFoundException;
 import io.flowloom.security.workflow.WorkflowService;
 import io.flowloom.security.workflow.WorkflowSummary;
+import io.flowloom.security.workflow.WorkflowValidationException;
 import io.flowloom.security.workflow.WorkflowWithErrors;
 import io.flowloom.security.workspace.WorkspaceId;
 import io.flowloom.security.workspace.WorkspaceNotFoundException;
@@ -110,6 +115,34 @@ public class WorkflowController {
     return toResponse(saved);
   }
 
+  @PostMapping(value = "/{workflowId}/publish", consumes = MediaType.APPLICATION_JSON_VALUE)
+  public ResponseEntity<PublishWorkflowResponse> publish(
+      @AuthenticationPrincipal Jwt jwt,
+      @PathVariable("workspaceId") String workspaceIdRaw,
+      @PathVariable("workflowId") String workflowIdRaw,
+      @RequestBody PublishWorkflowRequest request) {
+    UserId userId = AuthenticatedUser.userIdFrom(jwt);
+    WorkspaceId workspaceId = parseWorkspaceId(workspaceIdRaw);
+    WorkflowId workflowId = parseWorkflowId(workflowIdRaw);
+
+    if (request == null || request.revision() == null || request.revision() <= 0) {
+      throw new WorkflowValidationException(
+          List.of(new FieldViolation("revision", "invalid_revision", "Revision must be positive")));
+    }
+
+    PublishedWorkflowVersion published =
+        workflowService.publish(
+            userId, workspaceId, workflowId, request.revision(), request.message());
+    PublishWorkflowResponse body =
+        new PublishWorkflowResponse(
+            published.versionNumber(),
+            published.message(),
+            published.publishedAt(),
+            new PublishedByResponse(
+                published.publishedBy().id().value(), published.publishedBy().displayName()));
+    return ResponseEntity.status(201).body(body);
+  }
+
   private static byte[] readBoundedBody(HttpServletRequest request, int maxBytes)
       throws IOException {
     long contentLength = request.getContentLengthLong();
@@ -154,6 +187,7 @@ public class WorkflowController {
     Workflow wf = workflowWithErrors.workflow();
     List<GraphErrorResponse> errors =
         workflowWithErrors.errors().stream().map(WorkflowController::toErrorResponse).toList();
+    PublishedWorkflowInfoResponse publishedResponse = toPublishedInfoResponse(wf.published());
     return new WorkflowResponse(
         wf.id().value(),
         wf.workspaceId().value(),
@@ -162,11 +196,29 @@ public class WorkflowController {
         graphJson.toJsonNode(wf.graph()),
         errors,
         wf.createdAt(),
-        wf.updatedAt());
+        wf.updatedAt(),
+        publishedResponse);
+  }
+
+  private static PublishedWorkflowInfoResponse toPublishedInfoResponse(PublishedInfo published) {
+    if (published == null) {
+      return null;
+    }
+    return new PublishedWorkflowInfoResponse(
+        published.versionNumber(),
+        published.publishedAt(),
+        new PublishedByResponse(
+            published.publishedBy().id().value(), published.publishedBy().displayName()),
+        published.hasUnpublishedChanges(),
+        published.webhookNodeIds().stream().map(NodeId::value).toList());
   }
 
   private static WorkflowSummaryResponse toSummaryResponse(WorkflowSummary summary) {
-    return new WorkflowSummaryResponse(summary.id().value(), summary.name(), summary.updatedAt());
+    return new WorkflowSummaryResponse(
+        summary.id().value(),
+        summary.name(),
+        summary.updatedAt(),
+        summary.publishedVersionNumber());
   }
 
   private static GraphErrorResponse toErrorResponse(GraphError error) {

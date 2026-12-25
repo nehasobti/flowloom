@@ -32,6 +32,8 @@ export interface UseDraftAutosaveOptions {
 export interface UseDraftAutosaveReturn {
   status: AutosaveStatus;
   revision: number;
+  getRevision: () => number;
+  getStatus: () => AutosaveStatus;
   markChanged: (draft: DraftPayload) => void;
   flush: () => Promise<boolean>;
   retry: () => Promise<boolean>;
@@ -240,9 +242,19 @@ export function useDraftAutosave({
     };
   }, [clearDebounce, clearSavedFade]);
 
+  const getRevision = useCallback(() => revisionRef.current, []);
+  const getStatus = useCallback((): AutosaveStatus => {
+    if (conflictRef.current) {
+      return "conflict";
+    }
+    return status;
+  }, [status]);
+
   return {
     status,
     revision,
+    getRevision,
+    getStatus,
     markChanged,
     flush,
     retry,

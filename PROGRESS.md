@@ -1,13 +1,13 @@
 # Flowloom progress
 
 Handoff file. Update it at the end of every task. `docs/SPEC.md` is the source of truth; `DECISIONS.md`
-and `docs/adr/` hold the reasons behind choices. Last updated: 2026-12-24.
+and `docs/adr/` hold the reasons behind choices. Last updated: 2026-12-25.
 
 ## Current state
 
 - **Current phase:** Phase 5, Editor complete.
-- **Last completed task:** Task 38, Test this step (2026-12-24; pending review and merge).
-- **Next task:** Task 39, Publish (see Remaining tasks below).
+- **Last completed task:** Task 39, Publish (2026-12-25; pending review and merge).
+- **Next task:** Task 40, Versions (see Remaining tasks below).
 - **Working method:** one small task at a time. The lead writes the task, the developer builds it, the
   lead reviews the real diff and runs every check plus a real browser run, the owner runs all git and
   deploy commands. Every task must change something visible in the app (rule since 2026-12-18).
@@ -46,7 +46,8 @@ Task numbers before 23 are not certain in this file; from Task 23 on, Task N = P
 | 35 | Settings forms from node schemas (part 2) | #34 | `backend/node-sdk/.../node/ParameterField.java` (`TypedMapField`, `TypedValueField`, `SelectOption`, `FIELD_PATH`), `ParameterValidator.java`, `NodeDescriptor.java` (non-null `parameters`), `backend/nodes-core/.../SetNode.java` & `IfNode.java` (+ `set-parameter-cases.json`, `if-parameter-cases.json`), `backend/app-api/.../node/ParameterSchemaJson.java` (+ `node-types.json` verified in `NodeTypeControllerTest`), `web/src/lib/canvas/expression-text.ts`, `typed-value.ts`, `parameter-schema.ts`, `step-settings.ts` (`dedupeServerNodeErrors`), `web/src/components/canvas/schema-fields/` (1 widget per file + shared `TypedValueInput`), `SchemaForm.tsx`, `StepSettingsPanel.tsx` (server `PARAMETER_INVALID` alert), `web/e2e/phase5-schema-forms-set-if.spec.ts`, ADR 0033 Part 2. Fix 1: `SchemaForm.tsx` `commit()` writes only touched or newly visible fields and deletes only fields that become hidden; text JSON bodies render with quotes (`JSON.stringify`); `SelectFieldWidget.tsx` shows disabled `"Choose…"` for invalid or missing required values; `TestDataPopover.tsx` handles `Escape` in capture phase so first `Escape` closes only `TestDataPopover`; restored missing-schema Retry test in `SchemaForm.test.tsx` |
 | 36 | Data panel | #35 | `web/src/lib/canvas/data-fields.ts`, `web/src/lib/canvas/data-insert.ts`, `web/src/components/canvas/DataPanel.tsx`, `StepSettingsPanel.tsx`, `SchemaForm.tsx` (incl. hidden-field `"Remove <label>"`), `schema-fields/*`, `ExpressionSuggestions.tsx`, `WorkflowCanvasView.tsx`, `WorkflowCanvas.module.css`, `web/e2e/phase5-data-panel.spec.ts`, ADR 0034. Fix 1: decoded single-string JSON `{{ }}` detection in `data-insert.ts`, auto-closing half-typed `{{` expressions with cursor before `" }}"`, and shared `applyInputTextEdit` (`document.execCommand("insertText")` with fallback) for native `Ctrl+Z` in Data panel inserts and expression suggestions |
 | 37 | Expression editor complete | #36 | `backend/app-api/.../expression/WorkflowExpressionController.java` (`POST .../expressions/fields`), `ExpressionController.java` (`params` on `GET /api/v1/expressions/functions`), `backend/expression/.../FunctionDocsGenerator.java` (`formatParamType`), `web/src/lib/canvas/use-expression-fields.ts`, `expression-suggest.ts` (static+run merge, JSON escaping, `getActiveFunctionCall`), `web/src/components/canvas/ExpressionEditorDialog.tsx`, `ExpressionSuggestions.tsx`, `schema-fields/*`, `StepSettingsPanel.tsx`, `WorkflowCanvasView.tsx`, `web/e2e/phase5-expression-editor.spec.ts`, ADR 0035. Fix 1: preserve small-box native `Ctrl+Z`/`Ctrl+Y` across larger editor close via snapshot + minimal diff `applyInputTextEdit` with suppressed extra `onChange`; capture-phase Escape isolation on `ExpressionEditorDialog` (suggestions → help line → dialog, never closing Step settings from Done); in-flow scrollable suggestions inside fixed-height dialog so Done is never covered; split `phase5-expression-editor.spec.ts` into 4 fast tests. Fix 2: update `dialogOpenValue` inside the suppressed `onChange` branch so closing via native `document` `Escape` listener does not trigger React controlled-input restoration and preserves native `Ctrl+Z`/`Ctrl+Y` identically for Done click, Done Enter, and Escape |
-| 38 | Test this step | (pending) | `backend/persistence/.../db/migration/V7__step_tests.sql`, `engine-core/.../run/RunTriggerType.java`, `RunPlanner.java` (`nextNodes` with `RunTriggerType`, `upstreamNodeIds`), `security/.../workflow/WorkflowValidation.java` (`validateStep`), `NodeParameterValidator.java`, `ExpressionParameterValidator.java`, `security/.../run/RunService.java` (`startStepTest`), `RunRepository.java`, `persistence/.../run/JdbcRunRepository.java`, `JdbcJobQueue.java`, `app-api/.../run/StepTestController.java`, `ApiExceptionHandler.java`, `web/src/lib/canvas/step-test.ts`, `use-step-tests.ts`, `web/src/components/canvas/StepTestPollers.tsx`, `TestDataPopover.tsx` (`JsonInputPopover`), `StepSettingsPanel.tsx`, `DataPanel.tsx`, `WorkflowCanvasView.tsx`, `web/e2e/phase5-test-step.spec.ts`, ADR 0036. Fix 1: portal `JsonInputPopover` (`floating`) so `"Test <step name>"` is never clipped at 1024×768; poll every active step test independently via `StepTestPollers` (`useRunPolling`) with per-step `startingNodeIds`; prioritize `timedOut` (`"This test is taking too long. Try again."`) and polling errors ahead of `queued`/`running` in `DataPanel`; show `"From a test …"` only while the test result is on screen |
+| 38 | Test this step | #37 | `backend/persistence/.../db/migration/V7__step_tests.sql`, `engine-core/.../run/RunTriggerType.java`, `RunPlanner.java` (`nextNodes` with `RunTriggerType`, `upstreamNodeIds`), `security/.../workflow/WorkflowValidation.java` (`validateStep`), `NodeParameterValidator.java`, `ExpressionParameterValidator.java`, `security/.../run/RunService.java` (`startStepTest`), `RunRepository.java`, `persistence/.../run/JdbcRunRepository.java`, `JdbcJobQueue.java`, `app-api/.../run/StepTestController.java`, `ApiExceptionHandler.java`, `web/src/lib/canvas/step-test.ts`, `use-step-tests.ts`, `web/src/components/canvas/StepTestPollers.tsx`, `TestDataPopover.tsx` (`JsonInputPopover`), `StepSettingsPanel.tsx`, `DataPanel.tsx`, `WorkflowCanvasView.tsx`, `web/e2e/phase5-test-step.spec.ts`, ADR 0036. Fix 1: portal `JsonInputPopover` (`floating`) so `"Test <step name>"` is never clipped at 1024×768; poll every active step test independently via `StepTestPollers` (`useRunPolling`) with per-step `startingNodeIds`; prioritize `timedOut` (`"This test is taking too long. Try again."`) and polling errors ahead of `queued`/`running` in `DataPanel`; show `"From a test …"` only while the test result is on screen |
+| 39 | Publish | (pending) | `backend/persistence/.../db/migration/V8__workflow_versions.sql`, `security/.../workflow/` (`PublishedBy`, `PublishedInfo`, `PublishedWorkflowVersion`, `PublishWorkflowResult`, `WorkflowNothingToPublishException`, `WorkflowService.publish`), `security/.../webhook/WebhookWorkflowNotPublishedException.java` & `WebhookService.trigger`, `persistence/.../workflow/JdbcWorkflowRepository.java`, `persistence/.../webhook/JdbcWebhookRepository.java`, `persistence/.../run/JdbcRunRepository.java`, `app-api/.../workflow/` (`PublishWorkflowRequest`, `PublishWorkflowResponse`, `PublishedByResponse`, `PublishedWorkflowInfoResponse`, `WorkflowController.publish`), `app-api/.../run/RunSummaryResponse.java` & `RunDetailResponse.java`, `web/src/lib/focus-trap.ts`, `web/src/components/canvas/PublishDialog.tsx`, `CanvasTopBar.tsx`, `WorkflowCanvasView.tsx`, `CommandPalette.tsx`, `RunsDropdown.tsx`, `RunResultsPanel.tsx`, `StepSettingsPanel.tsx`, `WorkflowsView.tsx`, `web/e2e/phase5-publish.spec.ts`, ADR 0037. Fix 1: shared `trapTabKeyInContainer` (`web/src/lib/focus-trap.ts`) across `PublishDialog`, `NewWorkflowDialog`, and `ExpressionEditorDialog` (including while publishing), restore focus on close (falling back to canvas container when Publish disables on success), compact `<1280px` unpublished-changes badge dot + tooltip/SR suffix so widest `1024x768` top bar keeps >=80px name + Reload/Retry + all buttons visible without overlap, made `RunRepository.startLiveWebhookRun` abstract, and removed the 2-arg `JdbcWorkflowRepository` constructor |
 
 Phase 3 tasks for reference: 21 workflows page and canvas (#20), 22 run view (#21), 23 canvas editing
 (#22), 24 step settings panel (#23), 25 webhook address (#24). The numbers for 21 and 22: UNVERIFIED – check.
@@ -57,7 +58,6 @@ Phase 4 has no remaining tasks. Phase 5 (Editor complete) tasks, in order:
 
 | Task | Name | Goal |
 | --- | --- | --- |
-| 39 | Publish | A Publish button saves an immutable version with a message; live webhook calls run the published version. |
 | 40 | Versions | A versions list with author, message and date; open any version read-only and restore it into the draft. |
 | 41 | Phase 5 "Done when" check | The lead workflow is built, tested, published and run from a real webhook only through the UI, checked by an end-to-end test. |
 
@@ -102,7 +102,8 @@ Backend (paths under `backend/`):
   `POST /api/v1/workspaces/{ws}/workflows/{wf}/runs/{runId}/preview`,
   `POST /api/v1/workspaces/{ws}/workflows/{wf}/expressions/check`,
   `POST /api/v1/workspaces/{ws}/workflows/{wf}/expressions/fields`,
-  `POST /api/v1/workspaces/{ws}/workflows/{wf}/steps/{nodeId}/test`.
+  `POST /api/v1/workspaces/{ws}/workflows/{wf}/steps/{nodeId}/test`,
+  `POST /api/v1/workspaces/{ws}/workflows/{wf}/publish`.
 - Type checker: `expression/src/main/java/io/flowloom/expression/types/TypeChecker.java` (errors only when
   certain; unknown = `Any`), `security/.../workflow/StepOutputTypes.java` (output type per node type).
 
@@ -112,8 +113,8 @@ Web (paths under `web/src/`):
   `app/w/node-type-actions.ts`, `lib/server/backend.ts` (the CSP blocks in-page fetch to the API
   origin; HttpOnly access-token cookie).
 - Types: `lib/workflow-types.ts`, `lib/run-types.ts`, `lib/node-types.ts`.
-- Canvas: `components/canvas/WorkflowCanvasView.tsx` (state, autosave, active run, sample run),
-  `CommandPalette.tsx`, `ShortcutsDialog.tsx`, `StepSettingsPanel.tsx` (all 5 step types via
+- Canvas: `components/canvas/WorkflowCanvasView.tsx` (state, autosave, active run, sample run, publish),
+  `PublishDialog.tsx`, `CommandPalette.tsx`, `ShortcutsDialog.tsx`, `StepSettingsPanel.tsx` (all 5 step types via
   `SchemaForm` + server `PARAMETER_INVALID` alert + bottom `DataPanel`), `DataPanel.tsx`,
   `SchemaForm.tsx` (incl. hidden-field `"Remove <label>"`), `schema-fields/` (1 file per
   widget + shared `TypedValueInput`), `ExpressionSuggestions.tsx` (incl. function help line),
@@ -166,3 +167,4 @@ Web (paths under `web/src/`):
   `web/e2e/phase3-editor.spec.ts`).
 - Small UI gaps were fixed in Task 29 (If Number type, `.json` suggestion). No skipped tests are known.
 - The test data box does not close when the user clicks the empty canvas.
+- **Pre-existing webhook addresses (Task 39):** webhook addresses made before Task 39 answer `409` (`workflow_not_published`) until their workflow is published once.
