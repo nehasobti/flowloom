@@ -298,5 +298,17 @@ class WorkflowServiceTest {
         Function<WorkflowGraph, List<GraphError>> validator) {
       throw new UnsupportedOperationException();
     }
+
+    @Override
+    public Optional<WorkflowVersionList> listVersions(
+        WorkspaceId workspaceId, WorkflowId workflowId, int limit, Integer before) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public Optional<WorkflowVersionDetail> findVersion(
+        WorkspaceId workspaceId, WorkflowId workflowId, int versionNumber) {
+      throw new UnsupportedOperationException();
+    }
   }
 }

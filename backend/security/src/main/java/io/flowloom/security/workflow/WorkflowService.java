@@ -18,6 +18,9 @@ public final class WorkflowService {
 
   public static final int MAX_NAME_CODE_POINTS = 100;
   public static final int MAX_PUBLISH_MESSAGE_CODE_POINTS = 500;
+  public static final int DEFAULT_VERSIONS_LIMIT = 20;
+  public static final int MIN_VERSIONS_LIMIT = 1;
+  public static final int MAX_VERSIONS_LIMIT = 50;
 
   private final WorkspaceRepository workspaceRepository;
   private final WorkflowRepository workflowRepository;
@@ -137,6 +140,48 @@ public final class WorkflowService {
     if (!WorkspacePolicy.allows(membership.role(), permission)) {
       throw new WorkflowForbiddenException();
     }
+  }
+
+  public WorkflowVersionList listVersions(
+      UserId userId, WorkspaceId workspaceId, WorkflowId workflowId, int limit, Integer before) {
+    Objects.requireNonNull(userId, "userId must not be null");
+    Objects.requireNonNull(workspaceId, "workspaceId must not be null");
+    Objects.requireNonNull(workflowId, "workflowId must not be null");
+
+    if (limit < MIN_VERSIONS_LIMIT || limit > MAX_VERSIONS_LIMIT) {
+      throw new WorkflowValidationException(
+          List.of(
+              new FieldViolation(
+                  "limit",
+                  "invalid_limit",
+                  "Limit must be between " + MIN_VERSIONS_LIMIT + " and " + MAX_VERSIONS_LIMIT)));
+    }
+    if (before != null && before < 1) {
+      throw new WorkflowValidationException(
+          List.of(
+              new FieldViolation(
+                  "before", "invalid_before", "Before must be a positive version number")));
+    }
+
+    requirePermission(userId, workspaceId, Permission.WORKFLOW_VIEW);
+    return workflowRepository
+        .listVersions(workspaceId, workflowId, limit, before)
+        .orElseThrow(WorkflowNotFoundException::new);
+  }
+
+  public WorkflowVersionDetail getVersion(
+      UserId userId, WorkspaceId workspaceId, WorkflowId workflowId, int versionNumber) {
+    Objects.requireNonNull(userId, "userId must not be null");
+    Objects.requireNonNull(workspaceId, "workspaceId must not be null");
+    Objects.requireNonNull(workflowId, "workflowId must not be null");
+
+    requirePermission(userId, workspaceId, Permission.WORKFLOW_VIEW);
+    if (versionNumber < 1) {
+      throw new WorkflowVersionNotFoundException();
+    }
+    return workflowRepository
+        .findVersion(workspaceId, workflowId, versionNumber)
+        .orElseThrow(WorkflowVersionNotFoundException::new);
   }
 
   private static String validateName(String rawName) {

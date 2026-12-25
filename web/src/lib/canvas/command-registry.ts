@@ -35,6 +35,7 @@ export interface EditorActionContext {
   readonly isEditable: boolean;
   readonly canRun: boolean;
   readonly inRunView: boolean;
+  readonly inVersionView?: boolean;
   readonly hasTrigger: boolean;
   readonly canStartRun: boolean;
   readonly canPublish?: boolean;
@@ -56,6 +57,7 @@ export interface EditorActionContext {
   readonly onDeleteSelection: () => void;
   readonly onOpenRunPopover: () => void;
   readonly onOpenPublishDialog?: () => void;
+  readonly onOpenVersions?: () => void;
   readonly onFitView: () => void;
   readonly onZoomIn: () => void;
   readonly onZoomOut: () => void;
@@ -98,13 +100,14 @@ export interface MatchShortcutOptions {
 export interface EditorActionBuildInput {
   readonly canRun: boolean;
   readonly inRunView: boolean;
+  readonly inVersionView?: boolean;
   readonly nodes: readonly WorkflowNode[];
   readonly nodeTypes: readonly NodeTypeDescriptor[] | null;
 }
 
 export function buildEditorActions(ctx: EditorActionBuildInput): EditorAction[] {
   const actions: EditorAction[] = [];
-  const showEditorActions = ctx.canRun && !ctx.inRunView;
+  const showEditorActions = ctx.canRun && !ctx.inRunView && !ctx.inVersionView;
 
   if (showEditorActions) {
     for (const desc of ctx.nodeTypes ?? []) {
@@ -223,6 +226,14 @@ export function buildEditorActions(ctx: EditorActionBuildInput): EditorAction[] 
   }
 
   actions.push(
+    {
+      id: "show-versions",
+      title: "Show versions",
+      group: "View",
+      managesFocus: true,
+      enabled: () => true,
+      run: (c) => c.onOpenVersions?.(),
+    },
     {
       id: "fit-view",
       title: "Fit to screen",

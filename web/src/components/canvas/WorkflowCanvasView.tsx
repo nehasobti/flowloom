@@ -37,12 +37,15 @@ import {
   startStepTestAction,
 } from "@/app/w/run-actions";
 import {
+  getWorkflowVersionAction,
   listExpressionFunctionsAction,
+  listWorkflowVersionsAction,
   publishWorkflowAction,
   saveWorkflowDraftAction,
 } from "@/app/w/workflow-actions";
 import { Button } from "@/components/Button";
 import { isElementFocusable } from "@/lib/focus-trap";
+import { canonicalizeJson } from "@/lib/canvas/canonical-json";
 import { canConnect, isValidGraphConnection } from "@/lib/canvas/connection-rules";
 import {
   buildEditorActions,
@@ -69,6 +72,7 @@ import {
   AddNodesCommand,
   BatchCommand,
   MoveNodesCommand,
+  ReplaceGraphCommand,
   UpdateStepCommand,
   deleteSelectionCommand,
   removeNodesCommand,
@@ -103,16 +107,19 @@ import type {
   WorkflowNodePosition,
   WorkflowNodeType,
   WorkflowResponse,
+  WorkflowVersionDetail,
 } from "@/lib/workflow-types";
 import { AddStepPanel, NODE_DRAG_MIME } from "./AddStepPanel";
 import { CanvasEditorContext } from "./CanvasEditorContext";
 import { CanvasTopBar } from "./CanvasTopBar";
 import { CommandPalette } from "./CommandPalette";
 import { PublishDialog, type PublishDialogSubmitResult } from "./PublishDialog";
+import { RestoreVersionDialog } from "./RestoreVersionDialog";
 import { RunResultsPanel } from "./RunResultsPanel";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import { StepSettingsPanel } from "./StepSettingsPanel";
 import { StepTestPollers } from "./StepTestPollers";
+import { VersionBanner } from "./VersionBanner";
 import { WorkflowNodeCard } from "./WorkflowNodeCard";
 import styles from "./WorkflowCanvas.module.css";
 
@@ -147,6 +154,7 @@ interface CanvasAutoFitProps {
   userMovedRef: RefObject<boolean>;
   isEmpty: boolean;
   hasResultsPanel: boolean;
+  fitTriggerKey?: string;
   onFirstFitDone: () => void;
   bridgeRef: RefObject<CanvasControllerBridge | null>;
 }
@@ -156,6 +164,7 @@ function CanvasAutoFit({
   userMovedRef,
   isEmpty,
   hasResultsPanel,
+  fitTriggerKey = "draft",
   onFirstFitDone,
   bridgeRef,
 }: CanvasAutoFitProps) {
@@ -354,7 +363,7 @@ function CanvasAutoFit({
       cancelled = true;
       cancelAnimationFrame(frameId);
     };
-  }, [fitIfAllowed, hasResultsPanel, isEmpty, nodesInitialized]);
+  }, [fitIfAllowed, fitTriggerKey, hasResultsPanel, isEmpty, nodesInitialized]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -401,19 +410,6 @@ function getClientIsMac(): boolean {
   return /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
 }
 
-function canonicalizeJson(value: unknown): string {
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => canonicalizeJson(item)).join(",")}]`;
-  }
-  const entries = Object.entries(value as Record<string, unknown>)
-    .filter(([, v]) => v !== undefined)
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalizeJson(v)}`).join(",")}}`;
-}
-
 export function isEditableFocusTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
     return false;
@@ -438,6 +434,8 @@ export interface WorkflowCanvasViewProps {
   initialRuns?: RunSummaryResponse[];
   initialRunId?: string | null;
   initialRunDetail?: RunDetailResponse | null;
+  initialVersionDetail?: WorkflowVersionDetail | null;
+  initialVersionNotice?: string | null;
 }
 
 export function WorkflowCanvasView({
@@ -449,6 +447,8 @@ export function WorkflowCanvasView({
   initialRuns = [],
   initialRunId = null,
   initialRunDetail = null,
+  initialVersionDetail = null,
+  initialVersionNotice = null,
 }: WorkflowCanvasViewProps) {
   const router = useRouter();
 
@@ -466,6 +466,13 @@ export function WorkflowCanvasView({
       : null,
   );
   const [publishDialogOpen, setPublishDialogOpen] = useState(false);
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [versionsRefreshKey, setVersionsRefreshKey] = useState(0);
+  const [activeVersion, setActiveVersion] = useState<WorkflowVersionDetail | null>(
+    initialRunId ? null : initialVersionDetail,
+  );
+  const [restoreDialogOpen, setRestoreDialogOpen] = useState(false);
+  const versionRequestSeqRef = useRef(0);
 
   const [runs, setRuns] = useState<RunSummaryResponse[]>(initialRuns);
   const [activeRunId, setActiveRunId] = useState<string | null>(initialRunId);
@@ -499,7 +506,7 @@ export function WorkflowCanvasView({
     initialNodeTypes,
   );
   const [loadingNodeTypes, setLoadingNodeTypes] = useState(false);
-  const [canvasNotice, setCanvasNotice] = useState<string | null>(null);
+  const [canvasNotice, setCanvasNotice] = useState<string | null>(initialVersionNotice);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -568,7 +575,8 @@ export function WorkflowCanvasView({
   }, []);
 
   const inRunView = activeRunId !== null;
-  const autosaveEnabled = canRun && !inRunView;
+  const inVersionView = activeVersion !== null;
+  const autosaveEnabled = canRun && !inRunView && !inVersionView;
 
   const {
     status: autosaveStatus,
@@ -589,7 +597,7 @@ export function WorkflowCanvasView({
     onUnauthorized: handleUnauthorized,
   });
 
-  const isEditable = canRun && !inRunView && autosaveStatus !== "conflict";
+  const isEditable = canRun && !inRunView && !inVersionView && autosaveStatus !== "conflict";
 
   const {
     stepTestsByNodeId,
@@ -597,6 +605,7 @@ export function WorkflowCanvasView({
     startingNodeIds: stepTestStartingNodeIds,
     activePolls: activeStepPolls,
     applyPollUpdate: applyStepTestPollUpdate,
+    clearStaleStepTests,
     runStepTest,
   } = useStepTests({
     workspaceId,
@@ -651,9 +660,14 @@ export function WorkflowCanvasView({
     () => dedupeServerNodeErrors(draftErrors, settingsProblemsMap),
     [draftErrors, settingsProblemsMap],
   );
+  const displayedGraph = activeVersion ? activeVersion.graph : draftGraph;
+  const displayedErrors = useMemo(
+    () => (activeVersion ? [] : visibleDraftErrors),
+    [activeVersion, visibleDraftErrors],
+  );
   const baseFlow = useMemo(
-    () => graphToFlow(draftGraph, visibleDraftErrors),
-    [draftGraph, visibleDraftErrors],
+    () => graphToFlow(displayedGraph, displayedErrors),
+    [displayedErrors, displayedGraph],
   );
   const runnableTriggerPresent = useMemo(() => checkHasRunnableTrigger(draftGraph), [draftGraph]);
   const isWebhookOnlyTrigger = useMemo(
@@ -737,15 +751,23 @@ export function WorkflowCanvasView({
         ...node,
         data: {
           ...node.data,
-          needsSetup: settingsProblemsMap.has(node.id),
+          needsSetup: inVersionView ? false : settingsProblemsMap.has(node.id),
         },
         draggable: isEditable,
         connectable: isEditable,
-        selectable: isEditable || inRunView,
+        selectable: isEditable || inRunView || inVersionView,
         className,
       };
     });
-  }, [connectingFrom, draftGraph, inRunView, isEditable, runFlow.nodes, settingsProblemsMap]);
+  }, [
+    connectingFrom,
+    draftGraph,
+    inRunView,
+    inVersionView,
+    isEditable,
+    runFlow.nodes,
+    settingsProblemsMap,
+  ]);
 
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowWorkflowNode>(styledNodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(runFlow.edges);
@@ -777,7 +799,7 @@ export function WorkflowCanvasView({
     });
   }, [isEditable, runFlow.edges, setEdges]);
 
-  const isEmpty = draftGraph.nodes.length === 0;
+  const isEmpty = displayedGraph.nodes.length === 0;
   const containerRef = useRef<HTMLDivElement>(null);
   const bridgeRef = useRef<CanvasControllerBridge | null>(null);
   const userMovedRef = useRef(false);
@@ -1001,8 +1023,8 @@ export function WorkflowCanvasView({
       return null;
     }
     const targetId = selected[0]?.id;
-    return targetId ? (draftGraph.nodes.find((n) => n.id === targetId) ?? null) : null;
-  }, [draftGraph.nodes, inRunView, nodes]);
+    return targetId ? (displayedGraph.nodes.find((n) => n.id === targetId) ?? null) : null;
+  }, [displayedGraph.nodes, inRunView, nodes]);
 
   const handleConnect = useCallback(
     (connection: Connection) => {
@@ -1240,6 +1262,7 @@ export function WorkflowCanvasView({
   const canStartRun =
     canRun &&
     !inRunView &&
+    !inVersionView &&
     autosaveStatus !== "conflict" &&
     visibleDraftErrors.length + settingsProblemsList.length === 0 &&
     runnableTriggerPresent;
@@ -1256,7 +1279,7 @@ export function WorkflowCanvasView({
             ? "No changes to publish"
             : null;
 
-  const canPublish = canRun && !inRunView && publishDisabledReason === null;
+  const canPublish = canRun && !inRunView && !inVersionView && publishDisabledReason === null;
 
   const handleOpenPublishDialog = useCallback(() => {
     cancelPendingFocusRestore();
@@ -1310,6 +1333,7 @@ export function WorkflowCanvasView({
         webhookNodeIds,
       });
       setPublishedGraphCanonical(canonicalizeJson(publishedGraph));
+      setVersionsRefreshKey((k) => k + 1);
       showCanvasNotice(`Version ${result.published.versionNumber} is live`);
       return { ok: true };
     },
@@ -1360,6 +1384,7 @@ export function WorkflowCanvasView({
       isEditable,
       canRun,
       inRunView,
+      inVersionView,
       hasTrigger: triggerPresent,
       canStartRun,
       canPublish,
@@ -1369,7 +1394,7 @@ export function WorkflowCanvasView({
       selectedNodeIds,
       selectedEdgeKeys,
       canDuplicateSelected,
-      nodes: draftGraph.nodes,
+      nodes: displayedGraph.nodes,
       nodeTypes,
       onAddStep: handleAddStep,
       onOpenAddStep: handleOpenAddStep,
@@ -1380,6 +1405,10 @@ export function WorkflowCanvasView({
       onDeleteSelection: handleDeleteSelection,
       onOpenRunPopover: handleOpenRunPopover,
       onOpenPublishDialog: handleOpenPublishFromPalette,
+      onOpenVersions: () => {
+        cancelPendingFocusRestore();
+        setVersionsOpen(true);
+      },
       onFitView: handleFitView,
       onZoomIn: handleZoomIn,
       onZoomOut: handleZoomOut,
@@ -1397,7 +1426,8 @@ export function WorkflowCanvasView({
       canRun,
       canStartRun,
       canUndo,
-      draftGraph.nodes,
+      cancelPendingFocusRestore,
+      displayedGraph.nodes,
       handleAddStep,
       handleDeleteSelection,
       handleDuplicateNode,
@@ -1413,6 +1443,7 @@ export function WorkflowCanvasView({
       handleZoomIn,
       handleZoomOut,
       inRunView,
+      inVersionView,
       isEditable,
       nodeTypes,
       openShortcutsDialog,
@@ -1428,10 +1459,11 @@ export function WorkflowCanvasView({
       buildEditorActions({
         canRun,
         inRunView,
-        nodes: draftGraph.nodes,
+        inVersionView,
+        nodes: displayedGraph.nodes,
         nodeTypes,
       }),
-    [canRun, draftGraph.nodes, inRunView, nodeTypes],
+    [canRun, displayedGraph.nodes, inRunView, inVersionView, nodeTypes],
   );
 
   // Single registry-driven keyboard handler for all editor shortcuts.
@@ -1507,35 +1539,207 @@ export function WorkflowCanvasView({
     userMovedRef.current = true;
   }, []);
 
-  const syncRunQueryParam = useCallback((nextRunId: string | null) => {
-    if (typeof window === "undefined") {
+  const syncUrlParams = useCallback(
+    (next: { runId: string | null; versionNumber: number | null }) => {
+      if (typeof window === "undefined") {
+        return;
+      }
+      const url = new URL(window.location.href);
+      if (next.runId) {
+        url.searchParams.set("run", next.runId);
+        url.searchParams.delete("version");
+      } else if (next.versionNumber !== null) {
+        url.searchParams.set("version", String(next.versionNumber));
+        url.searchParams.delete("run");
+      } else {
+        url.searchParams.delete("run");
+        url.searchParams.delete("version");
+      }
+      window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!initialVersionNotice) {
       return;
     }
-    const url = new URL(window.location.href);
-    if (nextRunId) {
-      url.searchParams.set("run", nextRunId);
-    } else {
-      url.searchParams.delete("run");
+    syncUrlParams({ runId: initialRunId, versionNumber: null });
+    const timer = setTimeout(() => {
+      setCanvasNotice((current) => (current === initialVersionNotice ? null : current));
+    }, 4000);
+    return () => clearTimeout(timer);
+  }, [initialRunId, initialVersionNotice, syncUrlParams]);
+
+  const handleLoadVersions = useCallback(
+    (before?: number | null) =>
+      listWorkflowVersionsAction(workspaceSlug, workflow.id, { before: before ?? null }),
+    [workflow.id, workspaceSlug],
+  );
+
+  const openVersionView = useCallback(
+    async (versionNumber: number) => {
+      if (canRun && !inRunView && !inVersionView) {
+        const flushed = await flushAutosave();
+        if (!flushed) {
+          showCanvasNotice(
+            "Couldn't save your latest changes. Retry saving before opening a version.",
+          );
+          return;
+        }
+      }
+      const seq = ++versionRequestSeqRef.current;
+      const res = await getWorkflowVersionAction(workspaceSlug, workflow.id, versionNumber);
+      if (seq !== versionRequestSeqRef.current) {
+        return;
+      }
+      if (!res.ok) {
+        if (res.kind === "unauthorized") {
+          handleUnauthorized();
+          return;
+        }
+        showCanvasNotice(
+          res.kind === "not_found"
+            ? "Version not found. Showing the current draft."
+            : "Couldn't load version. Try again in a moment.",
+        );
+        return;
+      }
+      setAddStepOpen(false);
+      setRunPopoverOpen(false);
+      setStartRunError(null);
+      setActiveRunId(null);
+      setSelectedRunNodeId(null);
+      setNodes((prev) => prev.map((n) => (n.selected ? { ...n, selected: false } : n)));
+      setPanelFormError(null);
+      userMovedRef.current = false;
+      setActiveVersion(res.version);
+      syncUrlParams({ runId: null, versionNumber: res.version.versionNumber });
+    },
+    [
+      canRun,
+      flushAutosave,
+      handleUnauthorized,
+      inRunView,
+      inVersionView,
+      setNodes,
+      showCanvasNotice,
+      syncUrlParams,
+      workflow.id,
+      workspaceSlug,
+    ],
+  );
+
+  const exitVersionView = useCallback(() => {
+    versionRequestSeqRef.current += 1;
+    setRestoreDialogOpen(false);
+    setActiveVersion(null);
+    setNodes((prev) => prev.map((n) => (n.selected ? { ...n, selected: false } : n)));
+    setPanelFormError(null);
+    syncUrlParams({ runId: null, versionNumber: null });
+  }, [setNodes, syncUrlParams]);
+
+  useEffect(() => {
+    if (!inVersionView) {
+      return;
     }
-    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
-  }, []);
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") {
+        return;
+      }
+      if (
+        versionsOpen ||
+        paletteOpen ||
+        shortcutsOpen ||
+        restoreDialogOpen ||
+        singleSelectedNode !== null ||
+        document.querySelector('[aria-modal="true"], [role="menu"]')
+      ) {
+        return;
+      }
+      event.preventDefault();
+      exitVersionView();
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [
+    exitVersionView,
+    inVersionView,
+    paletteOpen,
+    restoreDialogOpen,
+    shortcutsOpen,
+    singleSelectedNode,
+    versionsOpen,
+  ]);
+
+  const isActiveVersionSameAsDraft = useMemo(() => {
+    if (!activeVersion) {
+      return false;
+    }
+    return canonicalizeJson(activeVersion.graph) === canonicalizeJson(draftGraph);
+  }, [activeVersion, draftGraph]);
+
+  const handleConfirmRestore = useCallback(async () => {
+    if (!activeVersion || !canRun || getAutosaveStatus() === "conflict") {
+      return;
+    }
+    const versionNumber = activeVersion.versionNumber;
+    const prevGraph = draftGraphRef.current;
+    const command = new ReplaceGraphCommand(
+      prevGraph,
+      activeVersion.graph,
+      `Restore version ${versionNumber}`,
+    );
+    const nextGraph = executeHistoryCommand(prevGraph, command);
+    draftGraphRef.current = nextGraph;
+    setDraftGraph(nextGraph);
+    setHistoryRevision((n) => n + 1);
+    clearStaleStepTests(prevGraph, nextGraph);
+
+    versionRequestSeqRef.current += 1;
+    setActiveVersion(null);
+    setNodes((prev) => prev.map((n) => (n.selected ? { ...n, selected: false } : n)));
+    setPanelFormError(null);
+    syncUrlParams({ runId: null, versionNumber: null });
+
+    markChanged({ name: draftName, graph: nextGraph }, { force: true });
+    const saved = await flushAutosave();
+    if (saved) {
+      showCanvasNotice(`Version ${versionNumber} restored to your draft`);
+    }
+  }, [
+    activeVersion,
+    canRun,
+    clearStaleStepTests,
+    draftName,
+    executeHistoryCommand,
+    flushAutosave,
+    getAutosaveStatus,
+    markChanged,
+    setNodes,
+    showCanvasNotice,
+    syncUrlParams,
+  ]);
 
   const openRunView = useCallback(
     async (runId: string) => {
-      if (canRun && !inRunView) {
+      if (canRun && !inRunView && !inVersionView) {
         const flushed = await flushAutosave();
         if (!flushed) {
           return;
         }
       }
+      versionRequestSeqRef.current += 1;
+      setActiveVersion(null);
+      setRestoreDialogOpen(false);
       setAddStepOpen(false);
       setActiveRunId(runId);
       setSelectedRunNodeId(null);
       setRunPopoverOpen(false);
       setStartRunError(null);
-      syncRunQueryParam(runId);
+      syncUrlParams({ runId, versionNumber: null });
     },
-    [canRun, flushAutosave, inRunView, syncRunQueryParam],
+    [canRun, flushAutosave, inRunView, inVersionView, syncUrlParams],
   );
 
   const exitRunView = useCallback(() => {
@@ -1544,8 +1748,8 @@ export function WorkflowCanvasView({
     }
     setActiveRunId(null);
     setSelectedRunNodeId(null);
-    syncRunQueryParam(null);
-  }, [activeRun, syncRunQueryParam]);
+    syncUrlParams({ runId: null, versionNumber: null });
+  }, [activeRun, syncUrlParams]);
 
   const handleStartRun = useCallback(
     async (payload: Record<string, unknown>) => {
@@ -1570,20 +1774,13 @@ export function WorkflowCanvasView({
         setActiveRunId(result.run.id);
         setSelectedRunNodeId(null);
         setRunPopoverOpen(false);
-        syncRunQueryParam(result.run.id);
+        syncUrlParams({ runId: result.run.id, versionNumber: null });
         void refreshRunsList();
       } finally {
         setStartingRun(false);
       }
     },
-    [
-      flushAutosave,
-      handleUnauthorized,
-      refreshRunsList,
-      syncRunQueryParam,
-      workflow.id,
-      workspaceId,
-    ],
+    [flushAutosave, handleUnauthorized, refreshRunsList, syncUrlParams, workflow.id, workspaceId],
   );
 
   const handleSelectErrorNode = useCallback(
@@ -1675,7 +1872,16 @@ export function WorkflowCanvasView({
         workflowName={draftName}
         revision={revision}
         publishedInfo={effectivePublishedInfo}
-        errors={visibleDraftErrors}
+        activeVersionNumber={activeVersion?.versionNumber ?? null}
+        versionsOpen={versionsOpen}
+        versionsRefreshKey={versionsRefreshKey}
+        onVersionsOpenChange={setVersionsOpen}
+        loadVersions={handleLoadVersions}
+        onSelectVersion={(versionNumber) => {
+          void openVersionView(versionNumber);
+        }}
+        onUnauthorized={handleUnauthorized}
+        errors={displayedErrors}
         nodeNames={nodeNames}
         settingsProblems={settingsProblemsList}
         autosaveStatus={autosaveStatus}
@@ -1717,6 +1923,20 @@ export function WorkflowCanvasView({
         onRedo={handleRedo}
       />
 
+      {activeVersion ? (
+        <VersionBanner
+          version={activeVersion}
+          canEdit={canRun && autosaveStatus !== "conflict"}
+          isSameAsDraft={isActiveVersionSameAsDraft}
+          onRestore={() => {
+            cancelPendingFocusRestore();
+            capturePreviousFocus();
+            setRestoreDialogOpen(true);
+          }}
+          onBackToDraft={exitVersionView}
+        />
+      ) : null}
+
       <div className={styles.canvasWorkspace}>
         <div className={styles.canvasArea}>
           <div
@@ -1757,7 +1977,7 @@ export function WorkflowCanvasView({
                   nodeTypes={NODE_TYPES}
                   nodesDraggable={isEditable}
                   nodesConnectable={isEditable}
-                  elementsSelectable={isEditable || inRunView}
+                  elementsSelectable={isEditable || inRunView || inVersionView}
                   elevateNodesOnSelect={false}
                   elevateEdgesOnSelect={false}
                   snapToGrid={true}
@@ -1800,6 +2020,7 @@ export function WorkflowCanvasView({
                     userMovedRef={userMovedRef}
                     isEmpty={isEmpty}
                     hasResultsPanel={activeRunId !== null}
+                    fitTriggerKey={activeVersion ? `v-${activeVersion.versionNumber}` : "draft"}
                     onFirstFitDone={handleFirstFitDone}
                     bridgeRef={bridgeRef}
                   />
@@ -1815,7 +2036,7 @@ export function WorkflowCanvasView({
                     onZoomIn={markUserMoved}
                     onZoomOut={markUserMoved}
                   />
-                  {showMiniMap && draftGraph.nodes.length >= 2 ? (
+                  {showMiniMap && displayedGraph.nodes.length >= 2 ? (
                     <MiniMap
                       pannable
                       zoomable
@@ -1827,7 +2048,7 @@ export function WorkflowCanvasView({
               </ReactFlowProvider>
             </CanvasEditorContext.Provider>
 
-            {isEmpty && !inRunView ? (
+            {isEmpty && !inRunView && !inVersionView ? (
               <div className={styles.emptyOverlay}>
                 {isEditable ? (
                   <div className={styles.emptyCard}>
@@ -1880,18 +2101,23 @@ export function WorkflowCanvasView({
           />
         ) : singleSelectedNode ? (
           <StepSettingsPanel
-            key={singleSelectedNode.id}
+            key={
+              activeVersion
+                ? `v-${activeVersion.versionNumber}-${singleSelectedNode.id}`
+                : singleSelectedNode.id
+            }
             formResetKey={historyRevision}
             node={singleSelectedNode}
-            allNodes={draftGraph.nodes}
+            allNodes={displayedGraph.nodes}
             editable={isEditable}
+            versionReadOnly={inVersionView}
             parameterSchema={schemasByType.get(singleSelectedNode.type) ?? null}
             loadingNodeTypes={loadingNodeTypes}
             onRetryLoadNodeTypes={() => {
               void handleRetryLoadNodeTypes();
             }}
             serverParameterErrors={
-              settingsProblemsMap.has(singleSelectedNode.id)
+              inVersionView || settingsProblemsMap.has(singleSelectedNode.id)
                 ? []
                 : visibleDraftErrors
                     .filter(
@@ -1909,34 +2135,42 @@ export function WorkflowCanvasView({
             onFocusRequestHandled={handleStepFocusHandled}
             workspaceSlug={workspaceSlug}
             workflowId={workflow.id}
-            graph={draftGraph}
+            graph={displayedGraph}
             publishedInfo={effectivePublishedInfo}
             expressionFunctions={expressionFunctions}
-            sampleRunId={effectiveSampleRun?.id ?? null}
-            hasSampleRunForNode={Boolean(sampleLastAttempts?.has(singleSelectedNode.id))}
-            sampleInput={sampleLastAttempts?.get(singleSelectedNode.id)?.input ?? null}
-            sampleOutputsByName={sampleOutputsByName}
-            sampleTrigger={sampleTrigger}
-            sampleRun={effectiveSampleRun}
-            stepTestsByNodeId={stepTestsByNodeId}
-            stepTest={stepTestsByNodeId.get(singleSelectedNode.id) ?? null}
-            stepTestSeq={testStartSeqByNodeId.get(singleSelectedNode.id) ?? 0}
-            stepTestStarting={stepTestStartingNodeIds.has(singleSelectedNode.id)}
-            stepProblemReason={
-              settingsProblemsMap.get(singleSelectedNode.id)?.firstMessage ??
-              visibleDraftErrors.find(
-                (err) =>
-                  err.nodeId === singleSelectedNode.id &&
-                  (err.code === "PARAMETER_INVALID" ||
-                    err.code === "EXPRESSION_INVALID" ||
-                    err.code === "EXPRESSION_TYPE_ERROR"),
-              )?.message ??
-              null
+            sampleRunId={inVersionView ? null : (effectiveSampleRun?.id ?? null)}
+            hasSampleRunForNode={
+              inVersionView ? false : Boolean(sampleLastAttempts?.has(singleSelectedNode.id))
             }
-            onRunStepTest={runStepTest}
-            latestFinishedRunId={latestFinishedRunId}
-            fetchRun={handleFetchSampleRun}
-            onSampleRunLoaded={handleSampleRunLoaded}
+            sampleInput={
+              inVersionView ? null : (sampleLastAttempts?.get(singleSelectedNode.id)?.input ?? null)
+            }
+            sampleOutputsByName={inVersionView ? null : sampleOutputsByName}
+            sampleTrigger={inVersionView ? null : sampleTrigger}
+            sampleRun={inVersionView ? null : effectiveSampleRun}
+            stepTestsByNodeId={inVersionView ? undefined : stepTestsByNodeId}
+            stepTest={inVersionView ? null : (stepTestsByNodeId.get(singleSelectedNode.id) ?? null)}
+            stepTestSeq={inVersionView ? 0 : (testStartSeqByNodeId.get(singleSelectedNode.id) ?? 0)}
+            stepTestStarting={
+              inVersionView ? false : stepTestStartingNodeIds.has(singleSelectedNode.id)
+            }
+            stepProblemReason={
+              inVersionView
+                ? null
+                : (settingsProblemsMap.get(singleSelectedNode.id)?.firstMessage ??
+                  visibleDraftErrors.find(
+                    (err) =>
+                      err.nodeId === singleSelectedNode.id &&
+                      (err.code === "PARAMETER_INVALID" ||
+                        err.code === "EXPRESSION_INVALID" ||
+                        err.code === "EXPRESSION_TYPE_ERROR"),
+                  )?.message ??
+                  null)
+            }
+            onRunStepTest={inVersionView ? undefined : runStepTest}
+            latestFinishedRunId={inVersionView ? null : latestFinishedRunId}
+            fetchRun={inVersionView ? undefined : handleFetchSampleRun}
+            onSampleRunLoaded={inVersionView ? undefined : handleSampleRunLoaded}
             onClose={clearNodeSelection}
             onRename={handleRenameNode}
             onUpdateParameters={handleUpdateNodeParameters}
@@ -1976,6 +2210,14 @@ export function WorkflowCanvasView({
         hasWebhookTrigger={hasAnyWebhookTrigger}
         onClose={() => setPublishDialogOpen(false)}
         onPublish={handlePublishWorkflow}
+        onRestoreFocus={restorePreviousFocus}
+      />
+
+      <RestoreVersionDialog
+        open={restoreDialogOpen && activeVersion !== null}
+        versionNumber={activeVersion?.versionNumber ?? 1}
+        onClose={() => setRestoreDialogOpen(false)}
+        onConfirm={handleConfirmRestore}
         onRestoreFocus={restorePreviousFocus}
       />
     </div>

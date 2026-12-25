@@ -14,6 +14,10 @@ import io.flowloom.security.workflow.WorkflowNotFoundException;
 import io.flowloom.security.workflow.WorkflowService;
 import io.flowloom.security.workflow.WorkflowSummary;
 import io.flowloom.security.workflow.WorkflowValidationException;
+import io.flowloom.security.workflow.WorkflowVersionDetail;
+import io.flowloom.security.workflow.WorkflowVersionList;
+import io.flowloom.security.workflow.WorkflowVersionNotFoundException;
+import io.flowloom.security.workflow.WorkflowVersionSummary;
 import io.flowloom.security.workflow.WorkflowWithErrors;
 import io.flowloom.security.workspace.WorkspaceId;
 import io.flowloom.security.workspace.WorkspaceNotFoundException;
@@ -35,6 +39,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -181,6 +186,121 @@ public class WorkflowController {
     } catch (IllegalArgumentException ex) {
       throw new WorkflowNotFoundException();
     }
+  }
+
+  @GetMapping("/{workflowId}/versions")
+  public WorkflowVersionListResponse listVersions(
+      @AuthenticationPrincipal Jwt jwt,
+      @PathVariable("workspaceId") String rawWorkspaceId,
+      @PathVariable("workflowId") String rawWorkflowId,
+      @RequestParam(name = "limit", required = false) String rawLimit,
+      @RequestParam(name = "before", required = false) String rawBefore) {
+    UserId userId = AuthenticatedUser.userIdFrom(jwt);
+    WorkspaceId workspaceId = parseWorkspaceId(rawWorkspaceId);
+    WorkflowId workflowId = parseWorkflowId(rawWorkflowId);
+    int limit = parseLimit(rawLimit);
+    Integer before = parseBefore(rawBefore);
+
+    WorkflowVersionList list =
+        workflowService.listVersions(userId, workspaceId, workflowId, limit, before);
+    List<WorkflowVersionSummaryResponse> items =
+        list.items().stream().map(WorkflowController::toVersionSummaryResponse).toList();
+    return new WorkflowVersionListResponse(items, list.nextBefore());
+  }
+
+  @GetMapping("/{workflowId}/versions/{versionNumber}")
+  public WorkflowVersionDetailResponse getVersion(
+      @AuthenticationPrincipal Jwt jwt,
+      @PathVariable("workspaceId") String rawWorkspaceId,
+      @PathVariable("workflowId") String rawWorkflowId,
+      @PathVariable("versionNumber") String rawVersionNumber) {
+    UserId userId = AuthenticatedUser.userIdFrom(jwt);
+    WorkspaceId workspaceId = parseWorkspaceId(rawWorkspaceId);
+    WorkflowId workflowId = parseWorkflowId(rawWorkflowId);
+    int versionNumber = parseVersionNumber(rawVersionNumber);
+
+    WorkflowVersionDetail detail =
+        workflowService.getVersion(userId, workspaceId, workflowId, versionNumber);
+    return new WorkflowVersionDetailResponse(
+        detail.versionNumber(),
+        detail.message(),
+        detail.publishedAt(),
+        new PublishedByResponse(
+            detail.publishedBy().id().value(), detail.publishedBy().displayName()),
+        detail.isLive(),
+        graphJson.toJsonNode(detail.graph()));
+  }
+
+  private static int parseLimit(String rawLimit) {
+    if (rawLimit == null || rawLimit.isEmpty()) {
+      return WorkflowService.DEFAULT_VERSIONS_LIMIT;
+    }
+    try {
+      int parsed = Integer.parseInt(rawLimit);
+      if (parsed < WorkflowService.MIN_VERSIONS_LIMIT
+          || parsed > WorkflowService.MAX_VERSIONS_LIMIT) {
+        throw invalidLimit();
+      }
+      return parsed;
+    } catch (NumberFormatException ex) {
+      throw invalidLimit();
+    }
+  }
+
+  private static WorkflowValidationException invalidLimit() {
+    return new WorkflowValidationException(
+        List.of(
+            new FieldViolation(
+                "limit",
+                "invalid_limit",
+                "Limit must be an integer between "
+                    + WorkflowService.MIN_VERSIONS_LIMIT
+                    + " and "
+                    + WorkflowService.MAX_VERSIONS_LIMIT)));
+  }
+
+  private static Integer parseBefore(String rawBefore) {
+    if (rawBefore == null || rawBefore.isEmpty()) {
+      return null;
+    }
+    try {
+      int parsed = Integer.parseInt(rawBefore);
+      if (parsed < 1) {
+        throw invalidBefore();
+      }
+      return parsed;
+    } catch (NumberFormatException ex) {
+      throw invalidBefore();
+    }
+  }
+
+  private static WorkflowValidationException invalidBefore() {
+    return new WorkflowValidationException(
+        List.of(
+            new FieldViolation("before", "invalid_before", "Before must be a positive integer")));
+  }
+
+  private static int parseVersionNumber(String rawVersionNumber) {
+    try {
+      int parsed = Integer.parseInt(rawVersionNumber);
+      if (parsed < 1) {
+        throw new WorkflowVersionNotFoundException();
+      }
+      return parsed;
+    } catch (NumberFormatException ex) {
+      throw new WorkflowVersionNotFoundException();
+    }
+  }
+
+  private static WorkflowVersionSummaryResponse toVersionSummaryResponse(
+      WorkflowVersionSummary summary) {
+    return new WorkflowVersionSummaryResponse(
+        summary.versionNumber(),
+        summary.message(),
+        summary.publishedAt(),
+        new PublishedByResponse(
+            summary.publishedBy().id().value(), summary.publishedBy().displayName()),
+        summary.isLive());
   }
 
   private WorkflowResponse toResponse(WorkflowWithErrors workflowWithErrors) {

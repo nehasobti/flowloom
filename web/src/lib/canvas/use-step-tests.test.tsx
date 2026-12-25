@@ -301,4 +301,97 @@ describe("useStepTests", () => {
     expect(result.current.startingNodeIds.has("A")).toBe(false);
     expect(result.current.startingNodeIds.has("B")).toBe(false);
   });
+
+  it("drops a late start answer that arrives after clearStaleStepTests, clears starting state, and allows a new test", async () => {
+    let resolveLateStart!: (res: StartRunActionResult) => void;
+    const startStepTest = vi
+      .fn<
+        (
+          ws: string,
+          wf: string,
+          nodeId: string,
+          input: Record<string, unknown>,
+          sourceRunId: string | null,
+        ) => Promise<StartRunActionResult>
+      >()
+      .mockImplementationOnce(
+        () =>
+          new Promise<StartRunActionResult>((resolve) => {
+            resolveLateStart = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({ kind: "ok", run: { id: "run-fresh", status: "queued" } });
+
+    const fetchRun = vi.fn(
+      async (_ws: string, _wf: string, runId: string): Promise<GetRunActionResult> => ({
+        kind: "ok",
+        run: makeRunDetail(runId, "n1", "succeeded", { value: "fresh" }),
+      }),
+    );
+
+    const { result } = renderUseStepTests({ startStepTest, fetchRun });
+
+    let latePromise!: Promise<{ ok: boolean; errorMessage: string | null }>;
+    await act(async () => {
+      latePromise = result.current.runStepTest("n1", { old: true }, null);
+      await Promise.resolve();
+    });
+
+    expect(result.current.startingNodeIds.has("n1")).toBe(true);
+
+    // Restore changes n1's parameters while the start request is still in flight
+    await act(async () => {
+      result.current.clearStaleStepTests(
+        {
+          nodes: [
+            {
+              id: "n1",
+              type: "set",
+              name: "Tag",
+              parameters: { values: { a: "old" } },
+              position: { x: 0, y: 0 },
+            },
+          ],
+          edges: [],
+        },
+        {
+          nodes: [
+            {
+              id: "n1",
+              type: "set",
+              name: "Tag",
+              parameters: { values: { a: "restored" } },
+              position: { x: 0, y: 0 },
+            },
+          ],
+          edges: [],
+        },
+      );
+    });
+
+    // Late response arrives after clearStaleStepTests
+    let lateOutcome!: { ok: boolean; errorMessage: string | null };
+    await act(async () => {
+      resolveLateStart({ kind: "ok", run: { id: "run-stale", status: "queued" } });
+      lateOutcome = await latePromise;
+      await Promise.resolve();
+    });
+
+    expect(lateOutcome).toEqual({ ok: false, errorMessage: null });
+    expect(result.current.stepTestsByNodeId.get("n1")).toBeUndefined();
+    expect(result.current.activePolls).toHaveLength(0);
+    expect(result.current.startingNodeIds.has("n1")).toBe(false);
+
+    // A brand-new test on the restored step works normally
+    await act(async () => {
+      const freshOutcome = await result.current.runStepTest("n1", { fresh: true }, null);
+      expect(freshOutcome.ok).toBe(true);
+      await Promise.resolve();
+    });
+
+    expect(result.current.stepTestsByNodeId.get("n1")?.runId).toBe("run-fresh");
+    expect(result.current.stepTestsByNodeId.get("n1")?.execution?.output).toEqual({
+      value: "fresh",
+    });
+  });
 });

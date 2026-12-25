@@ -53,6 +53,7 @@ export interface DataPanelProps {
   node: WorkflowNode;
   graph?: WorkflowGraph;
   editable: boolean;
+  versionReadOnly?: boolean;
   sampleRun: RunDetailResponse | null;
   stepTest?: StepTestRecord | null;
   stepTestSeq?: number;
@@ -182,6 +183,7 @@ export function DataPanel({
   node,
   graph,
   editable,
+  versionReadOnly = false,
   sampleRun,
   stepTest = null,
   stepTestSeq = 0,
@@ -409,12 +411,20 @@ export function DataPanel({
           <span aria-hidden="true">{open ? "▾" : "▸"}</span>
           <span>Data</span>
         </span>
-        {headerMetaText ? <span className={styles.dataPanelMeta}>{headerMetaText}</span> : null}
+        {!versionReadOnly && headerMetaText ? (
+          <span className={styles.dataPanelMeta}>{headerMetaText}</span>
+        ) : null}
       </button>
 
       {open ? (
         <div id={bodyId} className={styles.dataPanelBody}>
-          {!hasAnyDataSource ? (
+          {versionReadOnly ? (
+            <div className={styles.dataEmptyState}>
+              <p className={styles.dataEmptyText}>
+                Step data is not shown when viewing a saved version.
+              </p>
+            </div>
+          ) : !hasAnyDataSource ? (
             <div className={styles.dataEmptyState}>
               {loadRunError ? (
                 <>

@@ -34,7 +34,7 @@ export interface UseDraftAutosaveReturn {
   revision: number;
   getRevision: () => number;
   getStatus: () => AutosaveStatus;
-  markChanged: (draft: DraftPayload) => void;
+  markChanged: (draft: DraftPayload, options?: { force?: boolean }) => void;
   flush: () => Promise<boolean>;
   retry: () => Promise<boolean>;
 }
@@ -166,8 +166,8 @@ export function useDraftAutosave({
   }, [clearDebounce, clearSavedFade, workflowId, workspaceSlug]);
 
   const markChanged = useCallback(
-    (draft: DraftPayload) => {
-      if (!enabledRef.current || conflictRef.current) {
+    (draft: DraftPayload, options?: { force?: boolean }) => {
+      if ((!enabledRef.current && !options?.force) || conflictRef.current) {
         return;
       }
       latestDraftRef.current = draft;

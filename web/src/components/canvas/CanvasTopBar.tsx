@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
+import type { ListWorkflowVersionsActionResult } from "@/app/w/workflow-actions";
 import { Button } from "@/components/Button";
 import { formatGraphError } from "@/lib/canvas/graph-error-text";
 import type { NodeSettingsProblem } from "@/lib/canvas/step-settings";
@@ -15,6 +16,7 @@ import {
 import type { GraphErrorResponse, PublishedWorkflowInfo } from "@/lib/workflow-types";
 import { RunsDropdown } from "./RunsDropdown";
 import { TestDataPopover } from "./TestDataPopover";
+import { VersionsDropdown } from "./VersionsDropdown";
 import styles from "./WorkflowCanvas.module.css";
 
 const RUN_STATUS_CLASS: Record<RunStatus, string> = {
@@ -30,6 +32,13 @@ export interface CanvasTopBarProps {
   workflowName: string;
   revision?: number;
   publishedInfo?: PublishedWorkflowInfo | null;
+  activeVersionNumber?: number | null;
+  versionsOpen?: boolean;
+  versionsRefreshKey?: number;
+  onVersionsOpenChange?: (open: boolean) => void;
+  loadVersions?: (before?: number | null) => Promise<ListWorkflowVersionsActionResult>;
+  onSelectVersion?: (versionNumber: number) => void;
+  onUnauthorized?: () => void;
   errors: GraphErrorResponse[];
   nodeNames?: ReadonlyMap<string, string>;
   settingsProblems?: NodeSettingsProblem[];
@@ -65,6 +74,13 @@ export function CanvasTopBar({
   workflowId = "",
   workflowName,
   publishedInfo = null,
+  activeVersionNumber = null,
+  versionsOpen = false,
+  versionsRefreshKey = 0,
+  onVersionsOpenChange,
+  loadVersions,
+  onSelectVersion,
+  onUnauthorized,
   errors,
   nodeNames,
   settingsProblems = [],
@@ -127,6 +143,7 @@ export function CanvasTopBar({
     errorCount === 0 ? "Ready" : `${errorCount} ${errorCount === 1 ? "problem" : "problems"}`;
 
   const inRunView = activeRunId !== null;
+  const inVersionView = activeVersionNumber !== null;
   const disabledReason =
     errorCount > 0
       ? `Fix ${errorCount} ${errorCount === 1 ? "problem" : "problems"} first`
@@ -173,32 +190,45 @@ export function CanvasTopBar({
         <h1 className={styles.workflowName} title={workflowName}>
           {workflowName}
         </h1>
-        <span className={publishBadgeClass} title={publishStatusText}>
-          {publishedInfo === null ? (
-            "Not published"
-          ) : publishedInfo.hasUnpublishedChanges ? (
-            <>
-              <span className={styles.publishBadgeDot} aria-hidden="true" />
-              <span>Version {publishedInfo.versionNumber} live</span>
-              <span className={styles.publishBadgeChangesSuffix}> · Unpublished changes</span>
-            </>
-          ) : (
-            `Version ${publishedInfo.versionNumber} live`
-          )}
-        </span>
+        {loadVersions && onSelectVersion && onVersionsOpenChange ? (
+          <VersionsDropdown
+            open={versionsOpen}
+            onOpenChange={onVersionsOpenChange}
+            publishedInfo={publishedInfo}
+            activeVersionNumber={activeVersionNumber}
+            refreshKey={versionsRefreshKey}
+            loadVersions={loadVersions}
+            onSelectVersion={onSelectVersion}
+            onUnauthorized={onUnauthorized}
+          />
+        ) : (
+          <span className={publishBadgeClass} title={publishStatusText}>
+            {publishedInfo === null ? (
+              "Not published"
+            ) : publishedInfo.hasUnpublishedChanges ? (
+              <>
+                <span className={styles.publishBadgeDot} aria-hidden="true" />
+                <span>Version {publishedInfo.versionNumber} live</span>
+                <span className={styles.publishBadgeChangesSuffix}> · Unpublished changes</span>
+              </>
+            ) : (
+              `Version ${publishedInfo.versionNumber} live`
+            )}
+          </span>
+        )}
 
-        {!inRunView && autosaveStatus === "saving" ? (
+        {!inRunView && !inVersionView && autosaveStatus === "saving" ? (
           <span className={styles.saveStatus}>Saving…</span>
         ) : null}
-        {!inRunView && autosaveStatus === "saved" ? (
+        {!inRunView && !inVersionView && autosaveStatus === "saved" ? (
           <span className={styles.saveStatusSaved}>Saved</span>
         ) : null}
-        {!inRunView && autosaveStatus === "error" ? (
+        {!inRunView && !inVersionView && autosaveStatus === "error" ? (
           <button type="button" className={styles.saveStatusAction} onClick={onRetrySave}>
             Couldn&apos;t save – Retry
           </button>
         ) : null}
-        {!inRunView && autosaveStatus === "conflict" ? (
+        {!inRunView && !inVersionView && autosaveStatus === "conflict" ? (
           <button
             type="button"
             className={styles.saveStatusAction}
@@ -217,11 +247,15 @@ export function CanvasTopBar({
               className={styles.historyButton}
               aria-label="Undo"
               title={
-                !inRunView && autosaveStatus !== "conflict" && canUndo && undoLabel
+                !inRunView &&
+                !inVersionView &&
+                autosaveStatus !== "conflict" &&
+                canUndo &&
+                undoLabel
                   ? `Undo ${undoLabel}`
                   : "Undo"
               }
-              disabled={inRunView || autosaveStatus === "conflict" || !canUndo}
+              disabled={inRunView || inVersionView || autosaveStatus === "conflict" || !canUndo}
               onClick={onUndo}
             >
               <svg
@@ -244,11 +278,15 @@ export function CanvasTopBar({
               className={styles.historyButton}
               aria-label="Redo"
               title={
-                !inRunView && autosaveStatus !== "conflict" && canRedo && redoLabel
+                !inRunView &&
+                !inVersionView &&
+                autosaveStatus !== "conflict" &&
+                canRedo &&
+                redoLabel
                   ? `Redo ${redoLabel}`
                   : "Redo"
               }
-              disabled={inRunView || autosaveStatus === "conflict" || !canRedo}
+              disabled={inRunView || inVersionView || autosaveStatus === "conflict" || !canRedo}
               onClick={onRedo}
             >
               <svg
@@ -282,7 +320,7 @@ export function CanvasTopBar({
           <span className={`${styles.runStatusPill} ${RUN_STATUS_CLASS[runStatus]}`} role="status">
             {formatRunStatus(runStatus)}
           </span>
-        ) : errorCount === 0 ? (
+        ) : inVersionView ? null : errorCount === 0 ? (
           <span className={styles.statusReady} role="status">
             {statusText}
           </span>
@@ -366,7 +404,7 @@ export function CanvasTopBar({
           </div>
         )}
 
-        {canRun && !inRunView ? (
+        {canRun && !inRunView && !inVersionView ? (
           <span title={publishDisabledReason ?? undefined}>
             <Button
               type="button"
@@ -380,7 +418,7 @@ export function CanvasTopBar({
           </span>
         ) : null}
 
-        {canRun ? (
+        {canRun && !inVersionView ? (
           <div className={styles.runActionAnchor}>
             <span title={disabledReason ?? undefined}>
               <Button

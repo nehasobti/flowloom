@@ -7,6 +7,7 @@ import {
   EMPTY_HISTORY,
   MAX_HISTORY_STEPS,
   MoveNodesCommand,
+  ReplaceGraphCommand,
   UpdateStepCommand,
   deleteSelectionCommand,
   pushHistory,
@@ -252,5 +253,55 @@ describe("history commands", () => {
       ),
     );
     expect(afterNew.redoStack).toEqual([]);
+  });
+
+  it("replaces the whole graph via ReplaceGraphCommand with exact undo/redo even after 200 steps", () => {
+    let graph = sampleGraph();
+    let history = EMPTY_HISTORY;
+
+    for (let i = 1; i <= MAX_HISTORY_STEPS + 5; i++) {
+      const prevPos = graph.nodes[1]!.position;
+      const nextPos = { x: 300 + i * 20, y: 100 };
+      const cmd = new MoveNodesCommand(
+        [{ nodeId: "s1", before: prevPos, after: nextPos }],
+        `Move ${i}`,
+      );
+      graph = cmd.apply(graph);
+      history = pushHistory(history, cmd);
+    }
+
+    const beforeRestore = structuredClone(graph);
+    const targetGraph: WorkflowGraph = {
+      nodes: [
+        {
+          id: "t1",
+          type: "manualTrigger",
+          name: "Start",
+          parameters: {},
+          position: { x: 20, y: 40 },
+        },
+        {
+          id: "s1",
+          type: "set",
+          name: "Restored Tag",
+          parameters: { values: { tier: "v1" }, keepInput: false },
+          position: { x: 260, y: 40 },
+        },
+      ],
+      edges: [{ source: "t1", sourceOutput: "main", target: "s1" }],
+    };
+
+    const restoreCmd = new ReplaceGraphCommand(beforeRestore, targetGraph, "Restore version 1");
+    const restoredGraph = restoreCmd.apply();
+    history = pushHistory(history, restoreCmd);
+
+    expect(history.undoStack).toHaveLength(MAX_HISTORY_STEPS);
+    expect(restoredGraph).toEqual(targetGraph);
+
+    const undone = undoHistory(history, restoredGraph)!;
+    expect(undone.graph).toEqual(beforeRestore);
+
+    const redone = redoHistory(undone.state, undone.graph)!;
+    expect(redone.graph).toEqual(targetGraph);
   });
 });
