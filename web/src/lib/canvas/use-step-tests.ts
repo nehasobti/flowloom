@@ -3,6 +3,8 @@
 import { useCallback, useRef, useState } from "react";
 import type { StartRunActionResult } from "@/app/w/run-actions";
 import { isRunTerminal, type RunDetailResponse } from "@/lib/run-types";
+import type { WorkflowGraph } from "@/lib/workflow-types";
+import { canonicalizeJson } from "./canonical-json";
 import { getLastAttemptByNodeId } from "./data-fields";
 import type { StepTestRecord } from "./step-test";
 
@@ -95,6 +97,41 @@ export function useStepTests({
     [],
   );
 
+  const clearStaleStepTests = useCallback(
+    (previousGraph: WorkflowGraph, nextGraph: WorkflowGraph) => {
+      const nextById = new Map(nextGraph.nodes.map((node) => [node.id, node]));
+      const staleIds = new Set<string>();
+      for (const prevNode of previousGraph.nodes) {
+        const nextNode = nextById.get(prevNode.id);
+        if (
+          !nextNode ||
+          nextNode.type !== prevNode.type ||
+          canonicalizeJson(nextNode.parameters) !== canonicalizeJson(prevNode.parameters)
+        ) {
+          staleIds.add(prevNode.id);
+        }
+      }
+      if (staleIds.size === 0) {
+        return;
+      }
+      for (const id of staleIds) {
+        latestSeqByNodeRef.current.set(id, (latestSeqByNodeRef.current.get(id) ?? 0) + 1);
+      }
+      setActivePolls((prev) => prev.filter((p) => !staleIds.has(p.nodeId)));
+      setStepTestsByNodeId((prev) => {
+        let changed = false;
+        const next = new Map(prev);
+        for (const id of staleIds) {
+          if (next.delete(id)) {
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    },
+    [],
+  );
+
   const runStepTest = useCallback(
     async (
       nodeId: string,
@@ -121,12 +158,11 @@ export function useStepTests({
         latestSeqByNodeRef.current.set(nodeId, seq);
 
         const result = await startStepTest(workspaceId, workflowId, nodeId, input, sourceRunId);
-        if (latestSeqByNodeRef.current.get(nodeId) !== seq) {
-          return { ok: false, errorMessage: null };
-        }
-
         if (result.kind === "unauthorized") {
           onUnauthorized();
+          return { ok: false, errorMessage: null };
+        }
+        if (latestSeqByNodeRef.current.get(nodeId) !== seq) {
           return { ok: false, errorMessage: null };
         }
         if (result.kind === "error") {
@@ -182,6 +218,7 @@ export function useStepTests({
     startingNodeIds,
     activePolls,
     applyPollUpdate,
+    clearStaleStepTests,
     runStepTest,
   };
 }

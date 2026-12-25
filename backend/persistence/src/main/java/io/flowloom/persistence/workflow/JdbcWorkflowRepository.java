@@ -16,6 +16,9 @@ import io.flowloom.security.workflow.Workflow;
 import io.flowloom.security.workflow.WorkflowId;
 import io.flowloom.security.workflow.WorkflowRepository;
 import io.flowloom.security.workflow.WorkflowSummary;
+import io.flowloom.security.workflow.WorkflowVersionDetail;
+import io.flowloom.security.workflow.WorkflowVersionList;
+import io.flowloom.security.workflow.WorkflowVersionSummary;
 import io.flowloom.security.workspace.WorkspaceId;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -144,6 +147,56 @@ public final class JdbcWorkflowRepository implements WorkflowRepository {
 
   private static final String FIND_USER_DISPLAY_NAME_SQL =
       "SELECT display_name FROM users WHERE id = :userId";
+
+  private static final String LIST_VERSIONS_SQL =
+      """
+      SELECT v.version_number,
+             v.message,
+             v.published_at,
+             v.published_by,
+             u.display_name AS published_by_name,
+             (w.published_version_id = v.id) AS is_live
+      FROM workflows w
+      LEFT JOIN workflow_versions v ON v.workflow_id = w.id
+      LEFT JOIN users u ON u.id = v.published_by
+      WHERE w.workspace_id = :workspaceId AND w.id = :workflowId
+      ORDER BY v.version_number DESC NULLS LAST
+      LIMIT :limitPlusOne
+      """;
+
+  private static final String LIST_VERSIONS_BEFORE_SQL =
+      """
+      SELECT v.version_number,
+             v.message,
+             v.published_at,
+             v.published_by,
+             u.display_name AS published_by_name,
+             (w.published_version_id = v.id) AS is_live
+      FROM workflows w
+      LEFT JOIN workflow_versions v
+        ON v.workflow_id = w.id AND v.version_number < :before
+      LEFT JOIN users u ON u.id = v.published_by
+      WHERE w.workspace_id = :workspaceId AND w.id = :workflowId
+      ORDER BY v.version_number DESC NULLS LAST
+      LIMIT :limitPlusOne
+      """;
+
+  private static final String FIND_VERSION_SQL =
+      """
+      SELECT v.version_number,
+             v.message,
+             v.published_at,
+             v.published_by,
+             u.display_name AS published_by_name,
+             (w.published_version_id = v.id) AS is_live,
+             v.graph
+      FROM workflows w
+      JOIN workflow_versions v ON v.workflow_id = w.id
+      JOIN users u ON u.id = v.published_by
+      WHERE w.workspace_id = :workspaceId
+        AND w.id = :workflowId
+        AND v.version_number = :versionNumber
+      """;
 
   private final JdbcClient jdbcClient;
   private final TransactionTemplate transactionTemplate;
@@ -335,6 +388,100 @@ public final class JdbcWorkflowRepository implements WorkflowRepository {
               inserted.publishedAt(),
               new PublishedBy(publishedBy, displayName)));
     });
+  }
+
+  @Override
+  public Optional<WorkflowVersionList> listVersions(
+      WorkspaceId workspaceId, WorkflowId workflowId, int limit, Integer before) {
+    Objects.requireNonNull(workspaceId, "workspaceId must not be null");
+    Objects.requireNonNull(workflowId, "workflowId must not be null");
+
+    List<Optional<WorkflowVersionSummary>> rows;
+    if (before == null) {
+      rows =
+          jdbcClient
+              .sql(LIST_VERSIONS_SQL)
+              .param("workspaceId", workspaceId.value())
+              .param("workflowId", workflowId.value())
+              .param("limitPlusOne", limit + 1)
+              .query(JdbcWorkflowRepository::mapOptionalVersionSummary)
+              .list();
+    } else {
+      rows =
+          jdbcClient
+              .sql(LIST_VERSIONS_BEFORE_SQL)
+              .param("workspaceId", workspaceId.value())
+              .param("workflowId", workflowId.value())
+              .param("before", before)
+              .param("limitPlusOne", limit + 1)
+              .query(JdbcWorkflowRepository::mapOptionalVersionSummary)
+              .list();
+    }
+
+    if (rows.isEmpty()) {
+      return Optional.empty();
+    }
+    if (rows.size() == 1 && rows.getFirst().isEmpty()) {
+      return Optional.of(new WorkflowVersionList(List.of(), null));
+    }
+
+    List<WorkflowVersionSummary> items = rows.stream().flatMap(Optional::stream).toList();
+    boolean hasMore = items.size() > limit;
+    List<WorkflowVersionSummary> page = hasMore ? items.subList(0, limit) : items;
+    Integer nextBefore = hasMore ? page.getLast().versionNumber() : null;
+    return Optional.of(new WorkflowVersionList(List.copyOf(page), nextBefore));
+  }
+
+  @Override
+  public Optional<WorkflowVersionDetail> findVersion(
+      WorkspaceId workspaceId, WorkflowId workflowId, int versionNumber) {
+    Objects.requireNonNull(workspaceId, "workspaceId must not be null");
+    Objects.requireNonNull(workflowId, "workflowId must not be null");
+
+    return jdbcClient
+        .sql(FIND_VERSION_SQL)
+        .param("workspaceId", workspaceId.value())
+        .param("workflowId", workflowId.value())
+        .param("versionNumber", versionNumber)
+        .query(this::mapVersionDetail)
+        .optional();
+  }
+
+  private static Optional<WorkflowVersionSummary> mapOptionalVersionSummary(
+      ResultSet rs, int rowNum) throws SQLException {
+    Integer versionNumber = rs.getObject("version_number", Integer.class);
+    if (versionNumber == null) {
+      return Optional.empty();
+    }
+    String message = rs.getString("message");
+    Instant publishedAt = rs.getObject("published_at", OffsetDateTime.class).toInstant();
+    UUID publishedById = rs.getObject("published_by", UUID.class);
+    String publishedByName = rs.getString("published_by_name");
+    boolean isLive = rs.getBoolean("is_live");
+    return Optional.of(
+        new WorkflowVersionSummary(
+            versionNumber,
+            message,
+            publishedAt,
+            new PublishedBy(new UserId(publishedById), publishedByName),
+            isLive));
+  }
+
+  private WorkflowVersionDetail mapVersionDetail(ResultSet rs, int rowNum) throws SQLException {
+    int versionNumber = rs.getInt("version_number");
+    String message = rs.getString("message");
+    Instant publishedAt = rs.getObject("published_at", OffsetDateTime.class).toInstant();
+    UUID publishedById = rs.getObject("published_by", UUID.class);
+    String publishedByName = rs.getString("published_by_name");
+    boolean isLive = rs.getBoolean("is_live");
+    String graphJsonText = rs.getString("graph");
+    return new WorkflowVersionDetail(
+        versionNumber,
+        message,
+        publishedAt,
+        new PublishedBy(new UserId(publishedById), publishedByName),
+        isLive,
+        graphJson.fromJson(graphJsonText));
   }
 
   private Workflow mapWorkflow(ResultSet rs, int rowNum) throws SQLException {

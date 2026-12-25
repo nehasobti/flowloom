@@ -183,6 +183,18 @@ class ExpressionParameterValidatorTest {
               Function<WorkflowGraph, List<GraphError>> validator) {
             throw new UnsupportedOperationException();
           }
+
+          @Override
+          public Optional<WorkflowVersionList> listVersions(
+              WorkspaceId wsId, WorkflowId wfId, int limit, Integer before) {
+            throw new UnsupportedOperationException();
+          }
+
+          @Override
+          public Optional<WorkflowVersionDetail> findVersion(
+              WorkspaceId wsId, WorkflowId wfId, int versionNumber) {
+            throw new UnsupportedOperationException();
+          }
         };
 
     RunRepository runRepo =

@@ -104,6 +104,23 @@ export interface PublishWorkflowResponse {
   publishedBy: PublishedByResponse;
 }
 
+export interface WorkflowVersionSummary {
+  versionNumber: number;
+  message: string | null;
+  publishedAt: string;
+  publishedBy: PublishedByResponse;
+  isLive: boolean;
+}
+
+export interface WorkflowVersionListResponse {
+  versions: WorkflowVersionSummary[];
+  nextBefore: number | null;
+}
+
+export interface WorkflowVersionDetail extends WorkflowVersionSummary {
+  graph: WorkflowGraph;
+}
+
 export interface WorkflowSummaryResponse {
   id: string;
   name: string;
@@ -245,4 +262,32 @@ export function formatRelativeTime(isoDate: string, now: Date = new Date()): str
   }
   const diffYears = Math.floor(diffDays / 365);
   return diffYears === 1 ? "1 yr ago" : `${diffYears} yr ago`;
+}
+
+export function formatFullDateTime(isoDate: string): string {
+  const timestamp = Date.parse(isoDate);
+  if (Number.isNaN(timestamp)) {
+    return isoDate;
+  }
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "medium",
+  }).format(new Date(timestamp));
+}
+
+export function resolveInitialVersionNotice(
+  hasVersionParam: boolean,
+  parsedVersionNumber: number | null,
+  resultKind: string | null,
+): string | null {
+  if (!hasVersionParam) {
+    return null;
+  }
+  if (parsedVersionNumber === null || resultKind === "notFound") {
+    return "Version not found. Showing the current draft.";
+  }
+  if (resultKind === "ok") {
+    return null;
+  }
+  return "Couldn't load version. Showing the current draft.";
 }

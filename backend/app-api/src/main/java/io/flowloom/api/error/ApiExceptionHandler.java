@@ -24,6 +24,7 @@ import io.flowloom.security.workflow.WorkflowNotFoundException;
 import io.flowloom.security.workflow.WorkflowNothingToPublishException;
 import io.flowloom.security.workflow.WorkflowRevisionConflictException;
 import io.flowloom.security.workflow.WorkflowValidationException;
+import io.flowloom.security.workflow.WorkflowVersionNotFoundException;
 import io.flowloom.security.workspace.AlreadyMemberException;
 import io.flowloom.security.workspace.InvalidInvitationException;
 import io.flowloom.security.workspace.InvitationEmailMismatchException;
@@ -174,6 +175,14 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
   public ProblemDetail handleWorkflowNotFound(WorkflowNotFoundException ex) {
     ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
     problem.setTitle("Workflow not found");
+    problem.setProperty("code", "not_found");
+    return problem;
+  }
+
+  @ExceptionHandler(WorkflowVersionNotFoundException.class)
+  public ProblemDetail handleWorkflowVersionNotFound(WorkflowVersionNotFoundException ex) {
+    ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.NOT_FOUND);
+    problem.setTitle("Workflow version not found");
     problem.setProperty("code", "not_found");
     return problem;
   }

@@ -30,4 +30,10 @@ public interface WorkflowRepository {
       String message,
       UserId publishedBy,
       Function<WorkflowGraph, List<GraphError>> validator);
+
+  Optional<WorkflowVersionList> listVersions(
+      WorkspaceId workspaceId, WorkflowId workflowId, int limit, Integer before);
+
+  Optional<WorkflowVersionDetail> findVersion(
+      WorkspaceId workspaceId, WorkflowId workflowId, int versionNumber);
 }

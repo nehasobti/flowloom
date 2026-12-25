@@ -53,6 +53,13 @@ function cloneEdge(edge: WorkflowEdge): WorkflowEdge {
   };
 }
 
+function cloneGraph(graph: WorkflowGraph): WorkflowGraph {
+  return {
+    nodes: graph.nodes.map(cloneNode),
+    edges: graph.edges.map(cloneEdge),
+  };
+}
+
 function insertIndexedNodes(
   nodes: readonly WorkflowNode[],
   entries: readonly IndexedNode[],
@@ -524,4 +531,24 @@ export function redoHistory(
       redoStack: state.redoStack.slice(0, -1),
     },
   };
+}
+
+export class ReplaceGraphCommand implements EditorCommand {
+  readonly label: string;
+  private readonly before: WorkflowGraph;
+  private readonly after: WorkflowGraph;
+
+  constructor(before: WorkflowGraph, after: WorkflowGraph, label = "Restore version") {
+    this.label = label;
+    this.before = cloneGraph(before);
+    this.after = cloneGraph(after);
+  }
+
+  apply(): WorkflowGraph {
+    return cloneGraph(this.after);
+  }
+
+  invert(): EditorCommand {
+    return new ReplaceGraphCommand(this.after, this.before, this.label);
+  }
 }

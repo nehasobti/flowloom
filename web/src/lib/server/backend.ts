@@ -31,6 +31,9 @@ import type {
   WorkflowNodeType,
   WorkflowResponse,
   WorkflowSummaryResponse,
+  WorkflowVersionDetail,
+  WorkflowVersionListResponse,
+  WorkflowVersionSummary,
 } from "@/lib/workflow-types";
 import type {
   CreatedInvitationData,
@@ -172,6 +175,66 @@ function parsePublishWorkflowResponse(body: unknown): PublishWorkflowResponse | 
     publishedAt: body.publishedAt,
     publishedBy,
   };
+}
+
+function parseWorkflowVersionSummary(body: unknown): WorkflowVersionSummary | null {
+  if (
+    !isRecord(body) ||
+    typeof body.versionNumber !== "number" ||
+    (body.message !== null && body.message !== undefined && typeof body.message !== "string") ||
+    typeof body.publishedAt !== "string" ||
+    typeof body.isLive !== "boolean"
+  ) {
+    return null;
+  }
+  const publishedBy = parsePublishedBy(body.publishedBy);
+  if (!publishedBy) {
+    return null;
+  }
+  return {
+    versionNumber: body.versionNumber,
+    message: typeof body.message === "string" ? body.message : null,
+    publishedAt: body.publishedAt,
+    publishedBy,
+    isLive: body.isLive,
+  };
+}
+
+function parseWorkflowVersionList(body: unknown): WorkflowVersionListResponse | null {
+  if (!isRecord(body) || !Array.isArray(body.versions)) {
+    return null;
+  }
+  if (
+    body.nextBefore !== null &&
+    body.nextBefore !== undefined &&
+    typeof body.nextBefore !== "number"
+  ) {
+    return null;
+  }
+  const versions: WorkflowVersionSummary[] = [];
+  for (const entry of body.versions) {
+    const parsed = parseWorkflowVersionSummary(entry);
+    if (!parsed) {
+      return null;
+    }
+    versions.push(parsed);
+  }
+  return {
+    versions,
+    nextBefore: typeof body.nextBefore === "number" ? body.nextBefore : null,
+  };
+}
+
+function parseWorkflowVersionDetail(body: unknown): WorkflowVersionDetail | null {
+  const summary = parseWorkflowVersionSummary(body);
+  if (!summary || !isRecord(body)) {
+    return null;
+  }
+  const graph = parseWorkflowGraph(body.graph);
+  if (!graph) {
+    return null;
+  }
+  return { ...summary, graph };
 }
 
 function parseWorkflowSummary(body: unknown): WorkflowSummaryResponse | null {
@@ -1063,6 +1126,98 @@ export async function publishWorkflow(
     code: "unavailable",
     message: "Flowloom is unavailable. Try again in a moment.",
   };
+}
+
+export async function listWorkflowVersions(
+  accessToken: string,
+  workspaceId: string,
+  workflowId: string,
+  options: { limit?: number; before?: number | null } = {},
+  fetchImpl: FetchLike = globalThis.fetch,
+  baseUrl: string = getApiBaseUrl(),
+): Promise<BackendResult<WorkflowVersionListResponse>> {
+  const params = new URLSearchParams();
+  if (options.limit !== undefined) {
+    params.set("limit", String(options.limit));
+  }
+  if (options.before !== undefined && options.before !== null) {
+    params.set("before", String(options.before));
+  }
+  const qs = params.toString();
+  const url = `${baseUrl}/api/v1/workspaces/${encodeURIComponent(workspaceId)}/workflows/${encodeURIComponent(workflowId)}/versions${qs ? `?${qs}` : ""}`;
+
+  let response: Response;
+  try {
+    response = await fetchImpl(url, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/json",
+      },
+      cache: "no-store",
+    });
+  } catch {
+    return { kind: "unavailable" };
+  }
+
+  if (response.status === 200) {
+    const parsed = parseWorkflowVersionList(await readJsonSafely(response));
+    return parsed ? { kind: "ok", data: parsed } : { kind: "unavailable" };
+  }
+  if (response.status === 400) {
+    return { kind: "invalid" };
+  }
+  if (response.status === 401) {
+    return { kind: "unauthorized" };
+  }
+  if (response.status === 403) {
+    return { kind: "forbidden" };
+  }
+  if (response.status === 404) {
+    return { kind: "notFound" };
+  }
+  return { kind: "unavailable" };
+}
+
+export async function getWorkflowVersion(
+  accessToken: string,
+  workspaceId: string,
+  workflowId: string,
+  versionNumber: number,
+  fetchImpl: FetchLike = globalThis.fetch,
+  baseUrl: string = getApiBaseUrl(),
+): Promise<BackendResult<WorkflowVersionDetail>> {
+  let response: Response;
+  try {
+    response = await fetchImpl(
+      `${baseUrl}/api/v1/workspaces/${encodeURIComponent(workspaceId)}/workflows/${encodeURIComponent(workflowId)}/versions/${encodeURIComponent(String(versionNumber))}`,
+      {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          Accept: "application/json",
+        },
+        cache: "no-store",
+      },
+    );
+  } catch {
+    return { kind: "unavailable" };
+  }
+
+  if (response.status === 200) {
+    const parsed = parseWorkflowVersionDetail(await readJsonSafely(response));
+    return parsed ? { kind: "ok", data: parsed } : { kind: "unavailable" };
+  }
+  if (response.status === 401) {
+    return { kind: "unauthorized" };
+  }
+  if (response.status === 403) {
+    return { kind: "forbidden" };
+  }
+  if (response.status === 404) {
+    return { kind: "notFound" };
+  }
+  return { kind: "unavailable" };
 }
 
 export type StartRunErrorCode =

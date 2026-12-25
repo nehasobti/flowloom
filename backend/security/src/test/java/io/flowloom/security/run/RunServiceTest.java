@@ -22,6 +22,8 @@ import io.flowloom.security.workflow.Workflow;
 import io.flowloom.security.workflow.WorkflowId;
 import io.flowloom.security.workflow.WorkflowRepository;
 import io.flowloom.security.workflow.WorkflowSummary;
+import io.flowloom.security.workflow.WorkflowVersionDetail;
+import io.flowloom.security.workflow.WorkflowVersionList;
 import io.flowloom.security.workspace.Membership;
 import io.flowloom.security.workspace.NewWorkspace;
 import io.flowloom.security.workspace.Role;
@@ -174,6 +176,18 @@ class RunServiceTest {
               String message,
               UserId publishedBy,
               Function<WorkflowGraph, List<GraphError>> validator) {
+            throw new UnsupportedOperationException();
+          }
+
+          @Override
+          public Optional<WorkflowVersionList> listVersions(
+              WorkspaceId workspaceId, WorkflowId workflowId, int limit, Integer before) {
+            throw new UnsupportedOperationException();
+          }
+
+          @Override
+          public Optional<WorkflowVersionDetail> findVersion(
+              WorkspaceId workspaceId, WorkflowId workflowId, int versionNumber) {
             throw new UnsupportedOperationException();
           }
         };

@@ -44,6 +44,7 @@ export interface StepSettingsPanelProps {
   node: WorkflowNode;
   allNodes: readonly WorkflowNode[];
   editable: boolean;
+  versionReadOnly?: boolean;
   parameterSchema?: ParameterSchema | null;
   loadingNodeTypes?: boolean;
   onRetryLoadNodeTypes?: () => void;
@@ -362,6 +363,7 @@ function StepSettingsForm({
   node,
   allNodes,
   editable,
+  versionReadOnly = false,
   parameterSchema = null,
   loadingNodeTypes = false,
   onRetryLoadNodeTypes,
@@ -520,18 +522,26 @@ function StepSettingsForm({
         </div>
       ) : null}
 
-      {node.type === "webhookTrigger" ? (
-        <WebhookSettingsFields
-          node={node}
-          editable={editable}
-          workspaceSlug={workspaceSlug}
-          workflowId={workflowId}
-          publishedInfo={publishedInfo}
-          onFlushAutosave={onFlushAutosave}
-          onUnauthorized={onUnauthorized}
-          loadWebhooks={loadWebhooks}
-          createWebhook={createWebhook}
-        />
+      {NODE_TYPE_META[node.type].isWebhook ? (
+        versionReadOnly ? (
+          <div className={styles.settingsFields}>
+            <p className={styles.settingsInfoText}>
+              Web addresses are managed in the current draft.
+            </p>
+          </div>
+        ) : (
+          <WebhookSettingsFields
+            node={node}
+            editable={editable}
+            workspaceSlug={workspaceSlug}
+            workflowId={workflowId}
+            publishedInfo={publishedInfo}
+            onFlushAutosave={onFlushAutosave}
+            onUnauthorized={onUnauthorized}
+            loadWebhooks={loadWebhooks}
+            createWebhook={createWebhook}
+          />
+        )
       ) : null}
 
       {parameterSchema ? (
@@ -544,12 +554,12 @@ function StepSettingsForm({
           workspaceSlug={workspaceSlug}
           workflowId={workflowId}
           graph={graph}
-          sampleRunId={sampleRunId}
-          hasSampleRunForNode={hasSampleRunForNode}
+          sampleRunId={versionReadOnly ? null : sampleRunId}
+          hasSampleRunForNode={versionReadOnly ? false : hasSampleRunForNode}
           onUpdateParameters={onUpdateParameters}
           onLocalErrorChange={setChildError}
-          validateExpressions={validateExpressions}
-          previewExpressions={previewExpressions}
+          validateExpressions={versionReadOnly ? undefined : validateExpressions}
+          previewExpressions={versionReadOnly ? undefined : previewExpressions}
           suggestionSources={suggestionSources}
           onRegisterInsertHandler={onRegisterInsertHandler}
           onDataInsertNotice={onDataInsertNotice}
@@ -764,15 +774,16 @@ export function StepSettingsPanel(props: StepSettingsPanelProps) {
         node={props.node}
         graph={props.graph}
         editable={props.editable}
-        sampleRun={sampleRun}
-        stepTest={stepTest}
-        stepTestSeq={stepTestSeq}
-        latestFinishedRunId={props.latestFinishedRunId ?? null}
-        fetchRun={props.fetchRun}
-        onSampleRunLoaded={props.onSampleRunLoaded}
+        versionReadOnly={props.versionReadOnly}
+        sampleRun={props.versionReadOnly ? null : sampleRun}
+        stepTest={props.versionReadOnly ? null : stepTest}
+        stepTestSeq={props.versionReadOnly ? 0 : stepTestSeq}
+        latestFinishedRunId={props.versionReadOnly ? null : (props.latestFinishedRunId ?? null)}
+        fetchRun={props.versionReadOnly ? undefined : props.fetchRun}
+        onSampleRunLoaded={props.versionReadOnly ? undefined : props.onSampleRunLoaded}
         onUnauthorized={props.onUnauthorized}
-        onInsertField={handleInsertField}
-        externalNotice={dataInsertNotice}
+        onInsertField={props.versionReadOnly ? undefined : handleInsertField}
+        externalNotice={props.versionReadOnly ? null : dataInsertNotice}
         onClearExternalNotice={handleClearExternalNotice}
       />
     </aside>

@@ -7,8 +7,10 @@ import {
   createWebhook,
   createWorkflow,
   getWorkflowExpressionFields,
+  getWorkflowVersion,
   listExpressionFunctions,
   listWebhooks,
+  listWorkflowVersions,
   listWorkspaces,
   previewExpressions,
   publishWorkflow,
@@ -32,6 +34,8 @@ import {
   type WorkflowGraph,
   type WorkflowResponse,
   type WorkflowTemplateChoice,
+  type WorkflowVersionDetail,
+  type WorkflowVersionListResponse,
 } from "@/lib/workflow-types";
 
 const UNAVAILABLE_MESSAGE = "Flowloom is unavailable. Try again in a moment.";
@@ -232,6 +236,94 @@ export async function publishWorkflowAction(
     return { ok: false, kind: "unauthorized" };
   }
   return { ok: false, kind: "error", code: result.code, message: result.message };
+}
+
+export type ListWorkflowVersionsActionResult =
+  | { ok: true; data: WorkflowVersionListResponse }
+  | { ok: false; kind: "unauthorized" | "not_found" | "unavailable" };
+
+export async function listWorkflowVersionsAction(
+  workspaceSlug: string,
+  workflowId: string,
+  options: { limit?: number; before?: number | null } = {},
+): Promise<ListWorkflowVersionsActionResult> {
+  if (!isUuid(workflowId)) {
+    return { ok: false, kind: "not_found" };
+  }
+
+  const accessToken = (await cookies()).get(ACCESS_TOKEN_COOKIE)?.value;
+  if (!accessToken) {
+    return { ok: false, kind: "unauthorized" };
+  }
+
+  const workspacesResult = await listWorkspaces(accessToken);
+  if (workspacesResult.kind === "unauthorized") {
+    return { ok: false, kind: "unauthorized" };
+  }
+  if (workspacesResult.kind !== "ok") {
+    return { ok: false, kind: "unavailable" };
+  }
+
+  const workspace = workspacesResult.data.find((w) => w.slug === workspaceSlug);
+  if (!workspace) {
+    return { ok: false, kind: "not_found" };
+  }
+
+  const result = await listWorkflowVersions(accessToken, workspace.id, workflowId, options);
+  if (result.kind === "ok") {
+    return { ok: true, data: result.data };
+  }
+  if (result.kind === "unauthorized") {
+    return { ok: false, kind: "unauthorized" };
+  }
+  if (result.kind === "notFound") {
+    return { ok: false, kind: "not_found" };
+  }
+  return { ok: false, kind: "unavailable" };
+}
+
+export type GetWorkflowVersionActionResult =
+  | { ok: true; version: WorkflowVersionDetail }
+  | { ok: false; kind: "unauthorized" | "not_found" | "unavailable" };
+
+export async function getWorkflowVersionAction(
+  workspaceSlug: string,
+  workflowId: string,
+  versionNumber: number,
+): Promise<GetWorkflowVersionActionResult> {
+  if (!isUuid(workflowId) || !Number.isInteger(versionNumber) || versionNumber < 1) {
+    return { ok: false, kind: "not_found" };
+  }
+
+  const accessToken = (await cookies()).get(ACCESS_TOKEN_COOKIE)?.value;
+  if (!accessToken) {
+    return { ok: false, kind: "unauthorized" };
+  }
+
+  const workspacesResult = await listWorkspaces(accessToken);
+  if (workspacesResult.kind === "unauthorized") {
+    return { ok: false, kind: "unauthorized" };
+  }
+  if (workspacesResult.kind !== "ok") {
+    return { ok: false, kind: "unavailable" };
+  }
+
+  const workspace = workspacesResult.data.find((w) => w.slug === workspaceSlug);
+  if (!workspace) {
+    return { ok: false, kind: "not_found" };
+  }
+
+  const result = await getWorkflowVersion(accessToken, workspace.id, workflowId, versionNumber);
+  if (result.kind === "ok") {
+    return { ok: true, version: result.data };
+  }
+  if (result.kind === "unauthorized") {
+    return { ok: false, kind: "unauthorized" };
+  }
+  if (result.kind === "notFound") {
+    return { ok: false, kind: "not_found" };
+  }
+  return { ok: false, kind: "unavailable" };
 }
 
 export type WebhookActionErrorKind =
