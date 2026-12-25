@@ -2,6 +2,7 @@ package io.flowloom.security.workflow;
 
 import io.flowloom.engine.graph.GraphError;
 import io.flowloom.engine.graph.GraphValidator;
+import io.flowloom.engine.graph.Node;
 import io.flowloom.engine.graph.WorkflowGraph;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -35,6 +36,28 @@ public final class WorkflowValidation {
     List<GraphError> combined =
         new ArrayList<>(graphErrors.size() + paramErrors.size() + exprErrors.size());
     combined.addAll(graphErrors);
+    combined.addAll(paramErrors);
+    combined.addAll(exprErrors);
+    return Collections.unmodifiableList(combined);
+  }
+
+  /**
+   * Validates only a single step's parameter schema and expressions, ignoring structural graph
+   * errors and problems on other steps.
+   */
+  public static List<GraphError> validateStep(WorkflowGraph graph, Node node) {
+    Objects.requireNonNull(graph, "graph must not be null");
+    Objects.requireNonNull(node, "node must not be null");
+
+    List<GraphError> paramErrors = NodeParameterValidator.validateNode(node);
+    List<GraphError> exprErrors = ExpressionParameterValidator.validateNode(graph, node);
+    if (exprErrors.isEmpty()) {
+      return paramErrors;
+    }
+    if (paramErrors.isEmpty()) {
+      return exprErrors;
+    }
+    List<GraphError> combined = new ArrayList<>(paramErrors.size() + exprErrors.size());
     combined.addAll(paramErrors);
     combined.addAll(exprErrors);
     return Collections.unmodifiableList(combined);

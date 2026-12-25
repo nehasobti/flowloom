@@ -199,6 +199,25 @@ class RunServiceTest {
     }
 
     @Override
+    public StartedRun startStepTest(
+        WorkspaceId workspaceId,
+        WorkflowId workflowId,
+        WorkflowGraph graph,
+        NodeId targetNodeId,
+        Map<String, Object> input,
+        RunId sourceRunId,
+        UserId createdBy) {
+      this.lastMethod = "step_test";
+      this.lastPayload = input;
+      return new StartedRun(new RunId(UUID.randomUUID()), RunStatus.QUEUED);
+    }
+
+    @Override
+    public boolean existsNormalRun(WorkspaceId workspaceId, WorkflowId workflowId, RunId runId) {
+      return false;
+    }
+
+    @Override
     public List<WorkflowRunSummary> listByWorkflow(
         WorkspaceId workspaceId, WorkflowId workflowId, int limit) {
       return List.of();

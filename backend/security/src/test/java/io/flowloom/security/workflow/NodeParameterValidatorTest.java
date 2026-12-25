@@ -192,6 +192,23 @@ class NodeParameterValidatorTest {
           }
 
           @Override
+          public StartedRun startStepTest(
+              WorkspaceId wsId,
+              WorkflowId wfId,
+              WorkflowGraph graph,
+              NodeId targetNodeId,
+              Map<String, Object> input,
+              RunId sourceRunId,
+              UserId triggeredBy) {
+            throw new AssertionError("startStepTest must not be called");
+          }
+
+          @Override
+          public boolean existsNormalRun(WorkspaceId wsId, WorkflowId wfId, RunId runId) {
+            return false;
+          }
+
+          @Override
           public List<WorkflowRunSummary> listByWorkflow(
               WorkspaceId wsId, WorkflowId wfId, int limit) {
             return List.of();

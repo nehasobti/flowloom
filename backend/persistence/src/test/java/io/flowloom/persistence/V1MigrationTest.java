@@ -41,8 +41,8 @@ class V1MigrationTest {
             .load();
 
     MigrateResult firstRun = flyway.migrate();
-    assertEquals(6, firstRun.migrationsExecuted);
-    assertEquals("6", firstRun.targetSchemaVersion);
+    assertEquals(7, firstRun.migrationsExecuted);
+    assertEquals("7", firstRun.targetSchemaVersion);
   }
 
   @BeforeEach
@@ -58,7 +58,7 @@ class V1MigrationTest {
   void migratingAgainAppliesNothing() {
     MigrateResult secondRun = flyway.migrate();
     assertEquals(0, secondRun.migrationsExecuted);
-    assertEquals("6", flyway.info().current().getVersion().getVersion());
+    assertEquals("7", flyway.info().current().getVersion().getVersion());
   }
 
   @Test

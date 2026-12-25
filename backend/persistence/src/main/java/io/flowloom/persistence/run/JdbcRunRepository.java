@@ -6,6 +6,7 @@ import io.flowloom.engine.graph.WorkflowGraph;
 import io.flowloom.engine.run.NodeExecutionStatus;
 import io.flowloom.engine.run.RunPlanner;
 import io.flowloom.engine.run.RunStatus;
+import io.flowloom.engine.run.RunTriggerType;
 import io.flowloom.persistence.workflow.WorkflowGraphJson;
 import io.flowloom.security.identity.UserId;
 import io.flowloom.security.run.NodeExecutionRecord;
@@ -18,6 +19,7 @@ import io.flowloom.security.workflow.WorkflowId;
 import io.flowloom.security.workspace.WorkspaceId;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -33,10 +35,18 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 public final class JdbcRunRepository implements RunRepository {
 
+  private static final int DEFAULT_MAX_ATTEMPTS = 3;
+  private static final int STEP_TEST_MAX_ATTEMPTS = 1;
+
   private static final String INSERT_RUN_SQL =
       """
-      INSERT INTO workflow_runs (workspace_id, workflow_id, status, graph, trigger_type, trigger_payload, created_by)
-      VALUES (:workspaceId, :workflowId, 'queued', CAST(:graph AS jsonb), :triggerType, CAST(:payload AS jsonb), :createdBy)
+      INSERT INTO workflow_runs (
+        workspace_id, workflow_id, status, graph, trigger_type, trigger_payload, source_run_id, created_by
+      )
+      VALUES (
+        :workspaceId, :workflowId, 'queued', CAST(:graph AS jsonb), :triggerType,
+        CAST(:payload AS jsonb), :sourceRunId, :createdBy
+      )
       RETURNING id
       """;
 
@@ -49,17 +59,31 @@ public final class JdbcRunRepository implements RunRepository {
 
   private static final String INSERT_JOB_SQL =
       """
-      INSERT INTO jobs (run_id, node_execution_id, status)
-      VALUES (:runId, :nodeExecutionId, 'queued')
+      INSERT INTO jobs (run_id, node_execution_id, status, max_attempts)
+      VALUES (:runId, :nodeExecutionId, 'queued', :maxAttempts)
       """;
 
   private static final String LIST_BY_WORKFLOW_SQL =
       """
       SELECT id, status, created_at, started_at, finished_at
       FROM workflow_runs
-      WHERE workspace_id = :workspaceId AND workflow_id = :workflowId
+      WHERE workspace_id = :workspaceId
+        AND workflow_id = :workflowId
+        AND trigger_type <> 'step_test'
       ORDER BY created_at DESC, id DESC
       LIMIT :limit
+      """;
+
+  private static final String EXISTS_NORMAL_RUN_SQL =
+      """
+      SELECT EXISTS (
+        SELECT 1
+        FROM workflow_runs
+        WHERE workspace_id = :workspaceId
+          AND workflow_id = :workflowId
+          AND id = :runId
+          AND trigger_type <> 'step_test'
+      )
       """;
 
   private static final String FIND_RUN_SQL =
@@ -109,9 +133,11 @@ public final class JdbcRunRepository implements RunRepository {
         workspaceId,
         workflowId,
         graph,
-        "manual",
+        RunTriggerType.MANUAL,
         RunPlanner.startNodes(graph),
         triggerPayload,
+        null,
+        DEFAULT_MAX_ATTEMPTS,
         createdBy);
   }
 
@@ -128,23 +154,66 @@ public final class JdbcRunRepository implements RunRepository {
         workspaceId,
         workflowId,
         graph,
-        "webhook",
+        RunTriggerType.WEBHOOK,
         List.of(triggerNodeId),
         triggerPayload,
+        null,
+        DEFAULT_MAX_ATTEMPTS,
         createdBy);
+  }
+
+  @Override
+  public StartedRun startStepTest(
+      WorkspaceId workspaceId,
+      WorkflowId workflowId,
+      WorkflowGraph graph,
+      NodeId targetNodeId,
+      Map<String, Object> input,
+      RunId sourceRunId,
+      UserId createdBy) {
+    Objects.requireNonNull(targetNodeId, "targetNodeId must not be null");
+    return startRun(
+        workspaceId,
+        workflowId,
+        graph,
+        RunTriggerType.STEP_TEST,
+        List.of(targetNodeId),
+        input,
+        sourceRunId,
+        STEP_TEST_MAX_ATTEMPTS,
+        createdBy);
+  }
+
+  @Override
+  public boolean existsNormalRun(WorkspaceId workspaceId, WorkflowId workflowId, RunId runId) {
+    Objects.requireNonNull(workspaceId, "workspaceId must not be null");
+    Objects.requireNonNull(workflowId, "workflowId must not be null");
+    Objects.requireNonNull(runId, "runId must not be null");
+    Boolean exists =
+        jdbcClient
+            .sql(EXISTS_NORMAL_RUN_SQL)
+            .param("workspaceId", workspaceId.value())
+            .param("workflowId", workflowId.value())
+            .param("runId", runId.value())
+            .query(Boolean.class)
+            .single();
+    return Boolean.TRUE.equals(exists);
   }
 
   private StartedRun startRun(
       WorkspaceId workspaceId,
       WorkflowId workflowId,
       WorkflowGraph graph,
-      String triggerType,
+      RunTriggerType triggerType,
       List<NodeId> startNodes,
       Map<String, Object> triggerPayload,
+      RunId sourceRunId,
+      int maxAttempts,
       UserId createdBy) {
     Objects.requireNonNull(workspaceId, "workspaceId must not be null");
     Objects.requireNonNull(workflowId, "workflowId must not be null");
     Objects.requireNonNull(graph, "graph must not be null");
+    Objects.requireNonNull(triggerType, "triggerType must not be null");
     Objects.requireNonNull(triggerPayload, "triggerPayload must not be null");
     Objects.requireNonNull(createdBy, "createdBy must not be null");
 
@@ -159,8 +228,10 @@ public final class JdbcRunRepository implements RunRepository {
                   .param("workspaceId", workspaceId.value())
                   .param("workflowId", workflowId.value())
                   .param("graph", graphString)
-                  .param("triggerType", triggerType)
+                  .param("triggerType", triggerType.databaseValue())
                   .param("payload", payloadString)
+                  .param(
+                      "sourceRunId", sourceRunId == null ? null : sourceRunId.value(), Types.OTHER)
                   .param("createdBy", createdBy.value())
                   .query(UUID.class)
                   .single();
@@ -179,6 +250,7 @@ public final class JdbcRunRepository implements RunRepository {
                 .sql(INSERT_JOB_SQL)
                 .param("runId", createdRunId)
                 .param("nodeExecutionId", nodeExecId)
+                .param("maxAttempts", maxAttempts)
                 .update();
           }
 

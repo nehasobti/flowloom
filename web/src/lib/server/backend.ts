@@ -1058,6 +1058,12 @@ export function mapStartRunError(
         message: "This workflow includes a step type that cannot be run yet.",
       };
     }
+    if (problemCode === "trigger_not_testable") {
+      return {
+        code: "invalid_workflow",
+        message: "Trigger steps cannot be tested.",
+      };
+    }
   }
   if (status === 413) {
     return {
@@ -1134,6 +1140,67 @@ export async function startRun(
     return { kind: "unauthorized" };
   }
   const body = await readJsonSafely(response);
+  const mapped = mapStartRunError(response.status, body);
+  return { kind: "error", code: mapped.code, message: mapped.message };
+}
+
+export async function startStepTest(
+  accessToken: string,
+  workspaceId: string,
+  workflowId: string,
+  nodeId: string,
+  input: Record<string, unknown>,
+  sourceRunId: string | null,
+  fetchImpl: FetchLike = globalThis.fetch,
+  baseUrl: string = getApiBaseUrl(),
+): Promise<StartRunResult> {
+  let response: Response;
+  try {
+    response = await fetchImpl(
+      `${baseUrl}/api/v1/workspaces/${encodeURIComponent(workspaceId)}/workflows/${encodeURIComponent(workflowId)}/steps/${encodeURIComponent(nodeId)}/test`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ input, sourceRunId }),
+        cache: "no-store",
+      },
+    );
+  } catch {
+    return {
+      kind: "error",
+      code: "unavailable",
+      message: "Flowloom is unavailable. Try again in a moment.",
+    };
+  }
+
+  const body = await readJsonSafely(response);
+  if (response.status === 202) {
+    const started = parseStartRunResponse(body);
+    return started
+      ? { kind: "ok", data: started }
+      : {
+          kind: "error",
+          code: "unavailable",
+          message: "Flowloom is unavailable. Try again in a moment.",
+        };
+  }
+  if (response.status === 401) {
+    return { kind: "unauthorized" };
+  }
+  if (response.status === 422) {
+    const problemCode = isRecord(body) && typeof body.code === "string" ? body.code : null;
+    if (problemCode === "invalid_workflow") {
+      return {
+        kind: "error",
+        code: "invalid_workflow",
+        message: "Fix this step's problems before testing.",
+      };
+    }
+  }
   const mapped = mapStartRunError(response.status, body);
   return { kind: "error", code: mapped.code, message: mapped.message };
 }

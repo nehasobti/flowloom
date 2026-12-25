@@ -32,16 +32,27 @@ public final class NodeParameterValidator {
     Objects.requireNonNull(graph, "graph must not be null");
     List<GraphError> errors = new ArrayList<>();
     for (Node node : graph.nodes()) {
-      ParameterSchema schema = SCHEMAS_BY_TYPE.get(node.type());
-      if (schema == null) {
-        continue;
-      }
-      List<ParameterProblem> problems = ParameterValidator.validate(schema, node.parameters());
-      for (ParameterProblem problem : problems) {
-        errors.add(new GraphError(GraphErrorCode.PARAMETER_INVALID, node.id(), problem.message()));
-      }
+      validateNodeInto(node, errors);
     }
     return Collections.unmodifiableList(errors);
+  }
+
+  public static List<GraphError> validateNode(Node node) {
+    Objects.requireNonNull(node, "node must not be null");
+    List<GraphError> errors = new ArrayList<>();
+    validateNodeInto(node, errors);
+    return Collections.unmodifiableList(errors);
+  }
+
+  private static void validateNodeInto(Node node, List<GraphError> errors) {
+    ParameterSchema schema = SCHEMAS_BY_TYPE.get(node.type());
+    if (schema == null) {
+      return;
+    }
+    List<ParameterProblem> problems = ParameterValidator.validate(schema, node.parameters());
+    for (ParameterProblem problem : problems) {
+      errors.add(new GraphError(GraphErrorCode.PARAMETER_INVALID, node.id(), problem.message()));
+    }
   }
 
   private static Map<NodeType, ParameterSchema> buildSchemaMap() {

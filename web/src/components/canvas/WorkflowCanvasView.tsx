@@ -30,7 +30,12 @@ import {
   type RefObject,
 } from "react";
 import { listNodeTypesAction } from "@/app/w/node-type-actions";
-import { getRunAction, listRunsAction, startRunAction } from "@/app/w/run-actions";
+import {
+  getRunAction,
+  listRunsAction,
+  startRunAction,
+  startStepTestAction,
+} from "@/app/w/run-actions";
 import { listExpressionFunctionsAction, saveWorkflowDraftAction } from "@/app/w/workflow-actions";
 import { Button } from "@/components/Button";
 import { canConnect, isValidGraphConnection } from "@/lib/canvas/connection-rules";
@@ -74,6 +79,7 @@ import { collectSchemaSettingsProblems, type ParameterSchema } from "@/lib/canva
 import { useDraftAutosave } from "@/lib/canvas/use-draft-autosave";
 import { useEditorHistory } from "@/lib/canvas/use-editor-history";
 import { useRunPolling } from "@/lib/canvas/use-run-polling";
+import { useStepTests } from "@/lib/canvas/use-step-tests";
 import type { NodeTypeDescriptor } from "@/lib/node-types";
 import { setThemePreference } from "@/lib/theme-preference";
 import {
@@ -99,6 +105,7 @@ import { CommandPalette } from "./CommandPalette";
 import { RunResultsPanel } from "./RunResultsPanel";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import { StepSettingsPanel } from "./StepSettingsPanel";
+import { StepTestPollers } from "./StepTestPollers";
 import { WorkflowNodeCard } from "./WorkflowNodeCard";
 import styles from "./WorkflowCanvas.module.css";
 
@@ -546,6 +553,21 @@ export function WorkflowCanvasView({
   });
 
   const isEditable = canRun && !inRunView && autosaveStatus !== "conflict";
+
+  const {
+    stepTestsByNodeId,
+    testStartSeqByNodeId,
+    startingNodeIds: stepTestStartingNodeIds,
+    activePolls: activeStepPolls,
+    applyPollUpdate: applyStepTestPollUpdate,
+    runStepTest,
+  } = useStepTests({
+    workspaceId,
+    workflowId: workflow.id,
+    startStepTest: startStepTestAction,
+    onFlushAutosave: flushAutosave,
+    onUnauthorized: handleUnauthorized,
+  });
 
   const {
     canUndo,
@@ -1747,6 +1769,22 @@ export function WorkflowCanvasView({
             sampleOutputsByName={sampleOutputsByName}
             sampleTrigger={sampleTrigger}
             sampleRun={effectiveSampleRun}
+            stepTestsByNodeId={stepTestsByNodeId}
+            stepTest={stepTestsByNodeId.get(singleSelectedNode.id) ?? null}
+            stepTestSeq={testStartSeqByNodeId.get(singleSelectedNode.id) ?? 0}
+            stepTestStarting={stepTestStartingNodeIds.has(singleSelectedNode.id)}
+            stepProblemReason={
+              settingsProblemsMap.get(singleSelectedNode.id)?.firstMessage ??
+              visibleDraftErrors.find(
+                (err) =>
+                  err.nodeId === singleSelectedNode.id &&
+                  (err.code === "PARAMETER_INVALID" ||
+                    err.code === "EXPRESSION_INVALID" ||
+                    err.code === "EXPRESSION_TYPE_ERROR"),
+              )?.message ??
+              null
+            }
+            onRunStepTest={runStepTest}
             latestFinishedRunId={latestFinishedRunId}
             fetchRun={handleFetchSampleRun}
             onSampleRunLoaded={handleSampleRunLoaded}
@@ -1759,6 +1797,15 @@ export function WorkflowCanvasView({
           />
         ) : null}
       </div>
+
+      <StepTestPollers
+        workspaceId={workspaceId}
+        workflowId={workflow.id}
+        activePolls={activeStepPolls}
+        fetchRun={getRunAction}
+        onUnauthorized={handleUnauthorized}
+        onUpdate={applyStepTestPollUpdate}
+      />
 
       <CommandPalette
         open={paletteOpen}

@@ -2448,6 +2448,70 @@
   outline-offset: 1px;
 }
 
+.settingsPinnedHeader {
+  flex-shrink: 0;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+}
+
+.settingsHeaderActions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.stepTestAnchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.stepTestPopover {
+  position: fixed;
+  width: min(24rem, calc(100vw - 1rem));
+  max-height: calc(100vh - 1rem);
+  overflow-y: auto;
+  z-index: var(--z-modal);
+}
+
+.stepTestPopover .runPopoverHeader {
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+}
+
+.stepTestPopover .runPopoverTitle {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dataTestSwitchRow {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.dataTestSwitchButton {
+  appearance: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg);
+  color: var(--color-accent);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  padding: 2px var(--space-2);
+  cursor: pointer;
+}
+
+.dataTestSwitchButton:hover {
+  background-color: var(--color-surface-hover);
+}
+
+.dataTestSwitchButton:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+
 .dataNotice {
   margin: 0;
   padding: var(--space-1) var(--space-2);

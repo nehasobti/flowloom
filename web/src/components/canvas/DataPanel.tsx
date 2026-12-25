@@ -14,6 +14,7 @@ import {
   type DataFieldSource,
 } from "@/lib/canvas/data-fields";
 import { NODE_TYPE_META } from "@/lib/canvas/graph-to-flow";
+import type { StepTestRecord } from "@/lib/canvas/step-test";
 import { formatRunRelativeTime, type RunDetailResponse } from "@/lib/run-types";
 import { useRelativeTimeTick } from "@/lib/use-relative-time-tick";
 import type { WorkflowGraph, WorkflowNode } from "@/lib/workflow-types";
@@ -53,6 +54,8 @@ export interface DataPanelProps {
   graph?: WorkflowGraph;
   editable: boolean;
   sampleRun: RunDetailResponse | null;
+  stepTest?: StepTestRecord | null;
+  stepTestSeq?: number;
   latestFinishedRunId?: string | null;
   fetchRun?: (runId: string) => Promise<GetRunActionResult>;
   onSampleRunLoaded?: (run: RunDetailResponse) => void;
@@ -180,6 +183,8 @@ export function DataPanel({
   graph,
   editable,
   sampleRun,
+  stepTest = null,
+  stepTestSeq = 0,
   latestFinishedRunId = null,
   fetchRun,
   onSampleRunLoaded,
@@ -188,14 +193,21 @@ export function DataPanel({
   externalNotice = null,
   onClearExternalNotice,
 }: DataPanelProps) {
-  const isTrigger = NODE_TYPE_META[node.type].isTrigger;
+  const meta = NODE_TYPE_META[node.type];
+  const isTrigger = meta.isTrigger;
+  const hasMultipleOutputs = meta.outputs.length > 1;
   const sourceSelectId = useId();
   const bodyId = useId();
   const tickNowMs = useRelativeTimeTick();
 
-  const [open, setOpen] = useState<boolean>(() => readStoredOpen());
-  const [tab, setTab] = useState<DataTab>(() => (isTrigger ? "output" : "input"));
+  const [open, setOpen] = useState<boolean>(() => readStoredOpen() || Boolean(stepTest));
+  const [tab, setTab] = useState<DataTab>(() =>
+    isTrigger || (Boolean(stepTest) && !sampleRun) ? "output" : "input",
+  );
   const [view, setView] = useState<DataView>("fields");
+  const [outputSource, setOutputSource] = useState<"test" | "run">(() =>
+    stepTest ? "test" : "run",
+  );
   const [selectedSource, setSelectedSource] = useState<string>(THIS_STEP_INPUT_SOURCE);
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [loadingRun, setLoadingRun] = useState(false);
@@ -204,6 +216,17 @@ export function DataPanel({
 
   const loadSeqRef = useRef(0);
   const prevSampleRunIdRef = useRef<string | null>(sampleRun?.id ?? null);
+  const prevStepTestSeqRef = useRef<number>(stepTestSeq);
+
+  useEffect(() => {
+    if (stepTestSeq > prevStepTestSeqRef.current) {
+      prevStepTestSeqRef.current = stepTestSeq;
+      setOpen(true);
+      setTab("output");
+      setOutputSource("test");
+      setLocalNotice(null);
+    }
+  }, [stepTestSeq]);
 
   // If another run becomes the sample run while a load is in flight, invalidate the in-flight load.
   useEffect(() => {
@@ -313,13 +336,20 @@ export function DataPanel({
 
   const activeNotice = externalNotice ?? localNotice;
 
+  const hasRunOutput = Boolean(sampleRun && stepExec);
+  const hasTestResult = Boolean(stepTest);
+  const showingTestOnOutput =
+    tab === "output" && hasTestResult && (outputSource === "test" || !hasRunOutput);
+
   const activeSourceKind: DataFieldSource =
     tab === "input" && effectiveSource !== THIS_STEP_INPUT_SOURCE ? "node" : "input";
   const activeStepName =
     tab === "input" && selectedEarlierStep ? selectedEarlierStep.name : undefined;
   const activeData =
     tab === "output"
-      ? (stepExec?.output ?? null)
+      ? showingTestOnOutput
+        ? (stepTest?.execution?.output ?? null)
+        : (stepExec?.output ?? null)
       : effectiveSource === THIS_STEP_INPUT_SOURCE
         ? (stepExec?.input ?? null)
         : (selectedEarlierStep?.output ?? null);
@@ -338,6 +368,31 @@ export function DataPanel({
       )
     : null;
 
+  const testRelativeTime =
+    stepTest && (stepTest.status === "succeeded" || stepTest.status === "failed")
+      ? formatRunRelativeTime(
+          stepTest.finishedAt ?? stepTest.startedAt ?? new Date().toISOString(),
+          tickNowMs > 0 ? new Date(tickNowMs) : undefined,
+        )
+      : null;
+
+  const headerMetaText = showingTestOnOutput
+    ? testRelativeTime
+      ? `From a test ${testRelativeTime}`
+      : null
+    : runRelativeTime
+      ? `From a run ${runRelativeTime}`
+      : null;
+
+  const hasAnyDataSource = Boolean(sampleRun || stepTest);
+
+  const outputBranchPort =
+    tab === "output" && hasMultipleOutputs
+      ? showingTestOnOutput
+        ? (stepTest?.execution?.outputPort ?? null)
+        : (stepExec?.outputPort ?? null)
+      : null;
+
   return (
     <section
       className={open ? `${styles.dataPanel} ${styles.dataPanelOpen}` : styles.dataPanel}
@@ -354,14 +409,12 @@ export function DataPanel({
           <span aria-hidden="true">{open ? "▾" : "▸"}</span>
           <span>Data</span>
         </span>
-        {runRelativeTime ? (
-          <span className={styles.dataPanelMeta}>From a run {runRelativeTime}</span>
-        ) : null}
+        {headerMetaText ? <span className={styles.dataPanelMeta}>{headerMetaText}</span> : null}
       </button>
 
       {open ? (
         <div id={bodyId} className={styles.dataPanelBody}>
-          {!sampleRun ? (
+          {!hasAnyDataSource ? (
             <div className={styles.dataEmptyState}>
               {loadRunError ? (
                 <>
@@ -392,7 +445,7 @@ export function DataPanel({
                 <p className={styles.dataEmptyText}>Run the workflow to see data here</p>
               )}
             </div>
-          ) : !stepExec ? (
+          ) : !stepExec && !hasTestResult ? (
             <div className={styles.dataEmptyState}>
               <p className={styles.dataEmptyText}>This step did not run in that run</p>
             </div>
@@ -458,7 +511,29 @@ export function DataPanel({
                 </div>
               </div>
 
-              {tab === "input" && !isTrigger ? (
+              {tab === "output" && hasTestResult && hasRunOutput ? (
+                <div className={styles.dataTestSwitchRow}>
+                  {showingTestOnOutput ? (
+                    <button
+                      type="button"
+                      className={styles.dataTestSwitchButton}
+                      onClick={() => setOutputSource("run")}
+                    >
+                      Show run data
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className={styles.dataTestSwitchButton}
+                      onClick={() => setOutputSource("test")}
+                    >
+                      Show test result
+                    </button>
+                  )}
+                </div>
+              ) : null}
+
+              {tab === "input" && !isTrigger && sampleRun && stepExec ? (
                 <div className={styles.dataSourceRow}>
                   <label htmlFor={sourceSelectId} className={styles.dataSourceLabel}>
                     From
@@ -492,84 +567,134 @@ export function DataPanel({
               <div className={styles.dataContent}>
                 {tab === "input" && isTrigger ? (
                   <p className={styles.dataEmptyText}>This step has no input</p>
-                ) : tab === "output" && stepExec.status === "failed" && stepExec.error ? (
+                ) : tab === "input" && !sampleRun ? (
+                  <div className={styles.dataEmptyState}>
+                    {latestFinishedRunId && fetchRun ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        loading={loadingRun}
+                        onClick={() => void handleLoadLastRun()}
+                      >
+                        Load last run
+                      </Button>
+                    ) : (
+                      <p className={styles.dataEmptyText}>Run the workflow to see data here</p>
+                    )}
+                  </div>
+                ) : tab === "input" && !stepExec ? (
+                  <p className={styles.dataEmptyText}>This step did not run in that run</p>
+                ) : showingTestOnOutput && stepTest && stepTest.timedOut ? (
+                  <p className={styles.settingsFieldError} role="alert">
+                    This test is taking too long. Try again.
+                  </p>
+                ) : showingTestOnOutput && stepTest && stepTest.errorMessage ? (
+                  <p className={styles.settingsFieldError} role="alert">
+                    {stepTest.errorMessage}
+                  </p>
+                ) : showingTestOnOutput && stepTest && stepTest.status === "queued" ? (
+                  <p className={styles.dataEmptyText} role="status" aria-live="polite">
+                    Waiting to start…
+                  </p>
+                ) : showingTestOnOutput && stepTest && stepTest.status === "running" ? (
+                  <p className={styles.dataEmptyText} role="status" aria-live="polite">
+                    Running…
+                  </p>
+                ) : showingTestOnOutput && stepTest && stepTest.status === "failed" ? (
+                  <p className={styles.settingsFieldError} role="alert">
+                    {stepTest.execution?.error?.message ?? "Step test failed."}
+                  </p>
+                ) : !showingTestOnOutput &&
+                  tab === "output" &&
+                  stepExec &&
+                  stepExec.status === "failed" &&
+                  stepExec.error ? (
                   <p className={styles.settingsFieldError} role="alert">
                     {stepExec.error.message}
                   </p>
-                ) : view === "fields" ? (
-                  <FieldTreeLevel
-                    container={activeData}
-                    source={activeSourceKind}
-                    stepName={activeStepName}
-                    parentSegments={[]}
-                    depth={0}
-                    canInsert={canInsert}
-                    expandedIds={expandedIds}
-                    onToggleExpand={handleToggleExpand}
-                    onInsert={handleInsert}
-                  />
-                ) : view === "table" ? (
-                  !tableData || tableData.rows.length === 0 ? (
-                    <p className={styles.dataEmptyText}>No fields</p>
-                  ) : (
-                    <>
-                      <table className={styles.dataTable}>
-                        <thead>
-                          <tr>
-                            <th scope="col">Field</th>
-                            <th scope="col">Value</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {tableData.rows.map((row) => (
-                            <tr
-                              key={row.key}
-                              draggable={canInsert && row.insertable}
-                              onDragStart={(event) => {
-                                if (!canInsert || !row.insertable) {
-                                  event.preventDefault();
-                                  return;
-                                }
-                                event.dataTransfer.setData(
-                                  DATA_FIELD_DRAG_MIME,
-                                  JSON.stringify(row.payload),
-                                );
-                                event.dataTransfer.effectAllowed = "copy";
-                              }}
-                            >
-                              <td>
-                                {canInsert ? (
-                                  <button
-                                    type="button"
-                                    className={styles.dataTableInsertButton}
-                                    aria-label={`Insert ${row.expressionPath}`}
-                                    disabled={!row.insertable}
-                                    onClick={() => {
-                                      if (row.insertable) {
-                                        handleInsert(row.payload);
-                                      }
-                                    }}
-                                  >
-                                    {row.key}
-                                  </button>
-                                ) : (
-                                  <span className={styles.dataFieldName}>{row.key}</span>
-                                )}
-                              </td>
-                              <td className={styles.dataTableValueCell}>{row.formattedValue}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                      {tableData.hiddenCount > 0 ? (
-                        <p className={styles.dataMoreRow}>and {tableData.hiddenCount} more</p>
-                      ) : null}
-                    </>
-                  )
-                ) : activeData === null || activeData === undefined ? (
-                  <p className={styles.dataEmptyText}>No fields</p>
                 ) : (
-                  <JsonTree value={activeData} />
+                  <>
+                    {outputBranchPort ? (
+                      <p className={styles.branchOutcome}>Took the {outputBranchPort} branch</p>
+                    ) : null}
+                    {view === "fields" ? (
+                      <FieldTreeLevel
+                        container={activeData}
+                        source={activeSourceKind}
+                        stepName={activeStepName}
+                        parentSegments={[]}
+                        depth={0}
+                        canInsert={canInsert}
+                        expandedIds={expandedIds}
+                        onToggleExpand={handleToggleExpand}
+                        onInsert={handleInsert}
+                      />
+                    ) : view === "table" ? (
+                      !tableData || tableData.rows.length === 0 ? (
+                        <p className={styles.dataEmptyText}>No fields</p>
+                      ) : (
+                        <>
+                          <table className={styles.dataTable}>
+                            <thead>
+                              <tr>
+                                <th scope="col">Field</th>
+                                <th scope="col">Value</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {tableData.rows.map((row) => (
+                                <tr
+                                  key={row.key}
+                                  draggable={canInsert && row.insertable}
+                                  onDragStart={(event) => {
+                                    if (!canInsert || !row.insertable) {
+                                      event.preventDefault();
+                                      return;
+                                    }
+                                    event.dataTransfer.setData(
+                                      DATA_FIELD_DRAG_MIME,
+                                      JSON.stringify(row.payload),
+                                    );
+                                    event.dataTransfer.effectAllowed = "copy";
+                                  }}
+                                >
+                                  <td>
+                                    {canInsert ? (
+                                      <button
+                                        type="button"
+                                        className={styles.dataTableInsertButton}
+                                        aria-label={`Insert ${row.expressionPath}`}
+                                        disabled={!row.insertable}
+                                        onClick={() => {
+                                          if (row.insertable) {
+                                            handleInsert(row.payload);
+                                          }
+                                        }}
+                                      >
+                                        {row.key}
+                                      </button>
+                                    ) : (
+                                      <span className={styles.dataFieldName}>{row.key}</span>
+                                    )}
+                                  </td>
+                                  <td className={styles.dataTableValueCell}>
+                                    {row.formattedValue}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                          {tableData.hiddenCount > 0 ? (
+                            <p className={styles.dataMoreRow}>and {tableData.hiddenCount} more</p>
+                          ) : null}
+                        </>
+                      )
+                    ) : activeData === null || activeData === undefined ? (
+                      <p className={styles.dataEmptyText}>No fields</p>
+                    ) : (
+                      <JsonTree value={activeData} />
+                    )}
+                  </>
                 )}
               </div>
             </>
